@@ -1442,7 +1442,7 @@ WHERE sessions.harness = 'cursor'
 	if err != nil {
 		return nil, fmt.Errorf("list cursor driver usage: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []domain.UsageReportEvent
 	for rows.Next() {
 		var (

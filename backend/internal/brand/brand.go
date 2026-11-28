@@ -28,17 +28,16 @@ var (
 	// WindowsExeName is the installed app executable inside that folder.
 	WindowsExeName = "agent-orchestrator.exe"
 
-	// UpdatesEnabled, RemoteTelemetryEnabled and PricingCatalogSyncEnabled are compile-time feature
-	// switches stamped by ldflags from brands.json. They are strings because -X only sets strings; only
-	// the exact value "false" turns a feature off, so an unstamped (test, plain go build, legacy) binary
-	// keeps today's behavior. There is deliberately no environment override: a shipped binary cannot be
-	// re-enabled by a variable.
+	// UpdatesEnabled controls the daemon's harness and agent CLI update
+	// advisories and the remote lookups behind them.
 	//
-	// UpdatesEnabled covers the daemon's harness/agent-CLI "newer version" advisory and every remote
-	// lookup behind it. RemoteTelemetryEnabled covers PostHog. PricingCatalogSyncEnabled covers the
-	// LiteLLM model price catalog refresh. They are separate so egress can be attributed per feature.
-	UpdatesEnabled            = "true"
-	RemoteTelemetryEnabled    = "true"
+	// This and the two switches below are set independently by linker flags from
+	// brands.json. Only the exact string "false" disables a feature. Unstamped
+	// builds keep the defaults, and environment variables cannot override them.
+	UpdatesEnabled = "true"
+	// RemoteTelemetryEnabled controls whether the daemon may send telemetry to PostHog.
+	RemoteTelemetryEnabled = "true"
+	// PricingCatalogSyncEnabled controls the LiteLLM model price catalog refresh.
 	PricingCatalogSyncEnabled = "true"
 )
 
