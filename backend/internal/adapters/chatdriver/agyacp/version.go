@@ -5,8 +5,9 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	acpsdk "github.com/coder/acp-go-sdk"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // serverAgentName is the agentInfo.name Google's Antigravity ACP server reports.

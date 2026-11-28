@@ -6,9 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
 	"github.com/aoagents/agent-orchestrator/backend/internal/localproviders"
-	"github.com/go-chi/chi/v5"
 )
 
 // LocalProvidersController exposes discovery of local model endpoints to the
