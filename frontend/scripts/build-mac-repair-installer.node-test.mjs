@@ -109,7 +109,7 @@ test('the rendered guard carries this product identity and nothing else', async 
   assert.ok(guard.includes(`app='/Applications/${BRAND.packagerName}.app'`), guard);
   assert.ok(guard.includes(`[ "$id" = ${BRAND.appId} ]`), guard);
   assert.ok(guard.includes(`[ "$owner_id" != ${BRAND.appId} ]`), guard);
-  assert.ok(guard.includes(`/Contents/MacOS/${metadata.executable}$/`), guard);
+  assert.ok(guard.includes(String.raw`/\/Contents\/MacOS\/${metadata.executable}$/`), guard);
   assert.ok(guard.includes(`${BRAND.appId.replaceAll('.', '[.]')}[.]ShipIt`), guard);
   assert.match(distribution(version, ['arm64']), new RegExp(`<app id="${BRAND.appId.replaceAll('.', '[.]')}"/>`));
   // A value needing shell or regex quoting is refused, never escaped into the script.
@@ -131,7 +131,7 @@ async function buildFixture(t, failAt) {
   };
   return { dir, app, calls, execute, options: { app, output: path.join(dir, 'repair.pkg'), dataDir: dir, identity: 'Developer ID Installer: Example (TEAMID)', keychainProfile: 'profile' } };
 }
-test('repair labels use Orchestrator while bundle paths and package identity stay fixed', async (t) => {
+test('repair labels use Orchestrator.inc while bundle paths and package identity stay fixed', async (t) => {
   const f = await buildFixture(t);
   let welcome, conclusion, gui;
   await buildRepairInstaller(f.options, async (command, args) => {
@@ -145,14 +145,14 @@ test('repair labels use Orchestrator while bundle paths and package identity sta
     }
     return f.execute(command, args);
   });
-  assert.match(gui, /<title>Orchestrator Repair<\/title>/);
-  assert.match(gui, /Quit Orchestrator before continuing\./);
-  assert.match(welcome, /<h1>Repair Orchestrator /);
-  assert.match(welcome, /Quit Orchestrator\./);
-  assert.match(welcome, /Your Orchestrator data and caches are preserved\./);
+  assert.match(gui, /<title>Orchestrator\.inc Repair<\/title>/);
+  assert.match(gui, /Quit Orchestrator\.inc before continuing\./);
+  assert.match(welcome, /<h1>Repair Orchestrator\.inc /);
+  assert.match(welcome, /Quit Orchestrator\.inc\./);
+  assert.match(welcome, /Your Orchestrator\.inc data and caches are preserved\./);
   assert.doesNotMatch([gui, welcome, conclusion].join(''), /\bAO\b/);
   assert.match(welcome, /\/Applications\/Agent Orchestrator\.app/);
-  assert.match(conclusion, /Open Orchestrator from Applications/);
+  assert.match(conclusion, /Open Orchestrator\.inc from Applications/);
   const args = f.calls.find(([command]) => command.endsWith('pkgbuild'))[1];
   assert.equal(args[args.indexOf('--install-location') + 1], '/Applications');
   assert.equal(args[args.indexOf('--identifier') + 1], 'dev.agent-orchestrator.desktop.repair');

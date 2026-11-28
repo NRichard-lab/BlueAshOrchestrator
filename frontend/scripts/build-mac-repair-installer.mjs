@@ -19,7 +19,7 @@ const verifier = path.join(here, 'verify-mac-artifact.sh');
 const BRAND = brandProfile();
 const appName = `${BRAND.packagerName}.app`;
 const bundleID = BRAND.appId;
-const displayName = BRAND.displayName;
+const displayName = BRAND.macInstallerDisplayName ?? BRAND.displayName;
 const packageID = `${bundleID}.repair`;
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-nightly\.(\d{12}))?$/;
 const xml = (value) => String(value).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
