@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/controllers"
 	"github.com/go-chi/chi/v5"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/controllers"
 )
 
 func TestLocalProvidersListIncludesBuiltinsAndPresets(t *testing.T) {
