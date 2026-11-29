@@ -2,6 +2,7 @@ package sessionmanager
 
 import (
 	"errors"
+
 	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
