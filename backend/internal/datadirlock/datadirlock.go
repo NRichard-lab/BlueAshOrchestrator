@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // lockFileName is the advisory-lock file created inside the data directory. It
@@ -38,7 +40,7 @@ const retryInterval = 100 * time.Millisecond
 
 // ErrLocked is returned by Acquire when another live process still holds the
 // data-directory lock after the wait.
-var ErrLocked = errors.New("data dir is in use by another Orchestrator process")
+var ErrLocked = errors.New(brand.Text("data dir is in use by another Orchestrator process"))
 
 // ErrUnsupported is returned by Acquire when the data dir's filesystem cannot
 // lock files at all (some NFS, SMB and FUSE mounts). Callers start without the

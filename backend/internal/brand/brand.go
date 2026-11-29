@@ -21,6 +21,11 @@ import (
 var (
 	// StateDirName is the per-user state directory under the home folder (~/.ao for Orchestrator).
 	StateDirName = ".ao"
+	// VisibleName is the product name as written in text a person reads: CLI output and help,
+	// API error messages, diagnostics. Text() rewrites it into upstream's wording (see text.go).
+	// It is deliberately separate from WindowsInstallDirName and the packaging names, which are
+	// on-disk identities rather than prose.
+	VisibleName = "Orchestrator"
 	// Port is the default API port as a decimal string; empty means the built-in default.
 	Port = ""
 	// WindowsAssetName is the unversioned Windows installer `ao start` downloads from the update server.
@@ -40,17 +45,16 @@ var (
 	// keys the registration by this name, so two products sharing it overwrite each other's.
 	NativeMessagingHost = LegacyNativeMessagingHost
 
-	// UpdatesEnabled, RemoteTelemetryEnabled and PricingCatalogSyncEnabled are compile-time feature
-	// switches stamped by ldflags from brands.json. They are strings because -X only sets strings; only
-	// the exact value "false" turns a feature off, so an unstamped (test, plain go build, legacy) binary
-	// keeps today's behavior. There is deliberately no environment override: a shipped binary cannot be
-	// re-enabled by a variable.
+	// UpdatesEnabled controls the daemon's harness and agent CLI update
+	// advisories and the remote lookups behind them.
 	//
-	// UpdatesEnabled covers the daemon's harness/agent-CLI "newer version" advisory and every remote
-	// lookup behind it. RemoteTelemetryEnabled covers PostHog. PricingCatalogSyncEnabled covers the
-	// LiteLLM model price catalog refresh. They are separate so egress can be attributed per feature.
-	UpdatesEnabled            = "true"
-	RemoteTelemetryEnabled    = "true"
+	// This and the two switches below are set independently by linker flags from
+	// brands.json. Only the exact string "false" disables a feature. Unstamped
+	// builds keep the defaults, and environment variables cannot override them.
+	UpdatesEnabled = "true"
+	// RemoteTelemetryEnabled controls whether the daemon may send telemetry to PostHog.
+	RemoteTelemetryEnabled = "true"
+	// PricingCatalogSyncEnabled controls the LiteLLM model price catalog refresh.
 	PricingCatalogSyncEnabled = "true"
 )
 
