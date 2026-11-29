@@ -3,11 +3,12 @@ package agentlaunch
 import (
 	"bytes"
 	"fmt"
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // A login shell runs the user's startup files after AO pins its ao first on

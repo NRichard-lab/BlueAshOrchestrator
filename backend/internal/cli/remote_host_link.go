@@ -14,9 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"github.com/spf13/cobra"
 	"rsc.io/qr"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // The AuthKit client the desktop signs in with. It is public configuration.

@@ -8,8 +8,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"github.com/spf13/cobra"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // remoteHostStatus mirrors the small part of the loopback mobile status API

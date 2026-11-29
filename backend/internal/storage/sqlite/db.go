@@ -23,8 +23,9 @@ import (
 	// modernc.org/sqlite is the pure-Go (CGO-free) SQLite driver — chosen so the
 	// daemon cross-compiles and ships as a static binary with no libsqlite/CGO
 	// toolchain dependency, at the cost of some raw throughput vs a C-backed driver.
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	_ "modernc.org/sqlite"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // Store is the SQLite-backed persistence layer.
