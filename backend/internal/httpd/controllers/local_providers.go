@@ -6,9 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
 	"github.com/aoagents/agent-orchestrator/backend/internal/localproviders"
-	"github.com/go-chi/chi/v5"
 )
 
 // LocalProvidersController exposes discovery of local model endpoints to the
@@ -25,6 +26,7 @@ func (c *LocalProvidersController) client() *http.Client {
 	return &http.Client{Timeout: localproviders.DefaultTimeout}
 }
 
+// Register mounts the routes for managing local provider endpoints and the harness link.
 func (c *LocalProvidersController) Register(r chi.Router) {
 	r.Get("/local-providers", c.list)
 	r.Post("/local-providers", c.add)
