@@ -1,8 +1,9 @@
 package domain
 
 import (
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // AgentAuthDiagnostic is evidence from one auth check, not a new auth verdict.

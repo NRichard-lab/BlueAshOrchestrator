@@ -3,7 +3,6 @@ package agentlaunch
 import (
 	"crypto/sha256"
 	"fmt"
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 var pinMu sync.Mutex
