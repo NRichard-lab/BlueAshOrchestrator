@@ -1,3 +1,4 @@
+import { productText } from "./shared/brand-text";
 import type { SideCloseRequest, SideCloseState } from "./shared/side-close";
 import { SideCloseRecovery, type SideSnapshotCoverage } from "./main/side-close";
 import { SideCloseController } from "./main/side-close-controller";
@@ -67,7 +68,7 @@ import {
 } from "./main/install-home";
 import { DesktopTelemetryController } from "./main/desktop-telemetry-controller";
 import { TelemetryIdentityController } from "./main/telemetry-identity";
-import { readUpdateSettings, type UpdateSettings, type UpdateStatus } from "./main/update-settings";
+import { disableUpdateSettingsOnDisk, readUpdateSettings, type UpdateSettings, type UpdateStatus } from "./main/update-settings";
 import { readKeybindingOverrides, writeKeybindingOverrides } from "./main/keybinding-settings";
 import { readEditorSettings, writeEditorPreference } from "./main/editor-settings";
 import { createEditorHandoff } from "./main/editor-handoff";
@@ -247,6 +248,8 @@ import { createWindowComposition, type WindowComposition } from "./main/window-c
 import { AgentBrowserRuntime } from "./main/agent-browser-runtime";
 import { sameBrowserRuntimeIdentity, type BrowserRuntimeIdentity } from "./main/browser-runtime-identity";
 import { connectSupervisor, type SupervisorLinkHandle } from "./main/supervisor-link";
+import { daemonHandshakeRunFile, supervisorPipeFromRunFile } from "./main/daemon-run-file";
+import { applyTestInstancePin } from "./main/instance-pin";
 import {
 	BROWSER_RUNTIME_DISCONNECTED,
 	connectBrowserRuntime,
@@ -292,6 +295,7 @@ import { createLocalHostIdentity } from "./main/remote-request";
 import { RemoteRegistry } from "./main/remote-registry";
 import { startRemoteProxy } from "./main/remote-proxy";
 import { captureMainError, reportDaemonFailure, ExpectedIpcError, installIpcErrorCapture, setMainErrorSink } from "./main/main-error-capture";
+import { BRAND, UPDATES_ENABLED } from "./shared/brand";
 
 // Every ipcMain.handle registered from here on reports unexpected throws.
 installIpcErrorCapture(ipcMain);
@@ -316,7 +320,7 @@ process.stderr.on("error", ignoreStdStreamError);
 
 // The name shown in window titles, the menu bar, the dock, and the About panel.
 // Packaged bundle and installer filenames are unchanged.
-const APP_DISPLAY_NAME = "Orchestrator.inc";
+const APP_DISPLAY_NAME = BRAND.displayName;
 
 // Must run before app ready so the About panel and default-menu role labels use it.
 // Unpackaged runs get a distinct name so the dev window, dock menu, and About
@@ -334,7 +338,7 @@ if (!app.isPackaged && process.platform === "darwin") {
 // Notification.isSupported() still returns true but show() silently drops the
 // toast, so notifications never appear. No-op on macOS/Linux.
 if (process.platform === "win32") {
-	app.setAppUserModelId("dev.agent-orchestrator.desktop");
+	app.setAppUserModelId(BRAND.appUserModelId);
 }
 
 // Escape hatch for hosts whose GPU driver stack crashes Chromium on startup
@@ -355,6 +359,17 @@ if (disableGpu === "1" || disableGpu === "true" || disableGpu === "yes" || disab
 // the NSIS picker chose (ao-home.json beside the exe); otherwise ~/.ao.
 const desktopLaunchWorkingDirectory = process.cwd();
 const packagedExecDir = app.isPackaged ? path.dirname(process.execPath) : null;
+// Test builds only (compile-time identity, empty in release builds): pin the run file, port and
+// protocol/telemetry opt-outs before anything reads them. See src/main/instance-pin.ts.
+const instancePinError = applyTestInstancePin({
+	buildIdentity: process.env.AO_TEST_BUILD_IDENTITY ?? "",
+	execDir: packagedExecDir,
+	env: process.env,
+});
+if (instancePinError) {
+	dialog.showErrorBox("Test build refused to start", instancePinError);
+	process.exit(2);
+}
 const installHomeMarker = packagedExecDir ? readInstallHomeMarkerSync(packagedExecDir) : null;
 const installHome: InstallHomePaths = resolveInstallHomePaths({
 	env: process.env,
@@ -370,7 +385,7 @@ const desktopDataDir =
 		: installHome.dataDir;
 const desktopElectronDir = app.isPackaged
 	? installHome.electronDir
-	: (process.env.AO_DEV_ELECTRON_DIR ?? path.join(os.homedir(), ".ao", "dev", "electron"));
+	: (process.env.AO_DEV_ELECTRON_DIR ?? path.join(os.homedir(), BRAND.stateDirName, "dev", "electron"));
 const desktopWorkspaceDir = installHome.workspaceDir;
 
 // Pin ALL Electron-owned state (Chromium cache, cookies, local/session storage,
@@ -634,8 +649,8 @@ function syncNativeWindowBackground(force = false): void {
 function resolvedDaemonDataDir(): string {
 	const override = process.env.AO_DATA_DIR?.trim();
 	if (override) return override;
-	if (isDev) return path.join(os.homedir(), ".ao", DEV_STATE_SUBDIR, "data");
-	return path.join(os.homedir(), ".ao", "data");
+	if (isDev) return path.join(os.homedir(), BRAND.stateDirName, DEV_STATE_SUBDIR, "data");
+	return path.join(os.homedir(), BRAND.stateDirName, "data");
 }
 
 // Cursor Agent reads TERM_THEME at process start. The daemon applies it from
@@ -1025,7 +1040,7 @@ async function disposeBrowserViewHost(): Promise<void> {
 
 function browserProfileStateDir(): string {
 	const runFile = runFilePath();
-	return path.dirname(runFile ?? path.join(os.homedir(), ".ao", "running.json"));
+	return path.dirname(runFile ?? path.join(os.homedir(), BRAND.stateDirName, "running.json"));
 }
 
 // The person's own browser, for pages that refuse AO's Browser panel.
@@ -1057,7 +1072,7 @@ async function createWindowInternal(): Promise<void> {
 		// Agent Browser creates Unix sockets below each run root. Keep this base
 		// deliberately short so the namespace/session suffix stays below macOS's
 		// 103-byte sockaddr_un limit; all AO state remains under ~/.ao.
-		dataDir: path.join(os.homedir(), ".ao", ...(app.isPackaged ? ["br"] : ["dev", "br"])),
+		dataDir: path.join(os.homedir(), BRAND.stateDirName, ...(app.isPackaged ? ["br"] : ["dev", "br"])),
 		log: (message) => console.log(`AO: ${message}`),
 	});
 	await agentBrowserRuntime.prepare();
@@ -1135,7 +1150,7 @@ async function createWindowInternal(): Promise<void> {
 	windowComposition = composition;
 	syncNativeWindowBackground(true);
 	const shellWebContents = getShellWebContents();
-	if (!shellWebContents) throw new Error("Orchestrator shell WebContents was not created");
+	if (!shellWebContents) throw new Error(productText("Orchestrator shell WebContents was not created"));
 	trustedShellWebContents.set(shellWebContents.id, shellWebContents);
 	relayScrollPhases(shellWebContents);
 	shellWebContents.once("destroyed", () => {
@@ -1508,16 +1523,29 @@ const DAEMON_PROBE_TIMEOUT_MS = 2_000;
 
 function runFilePath(): string | null {
 	if (process.env.AO_RUN_FILE) return process.env.AO_RUN_FILE;
-	if (isDev) return path.join(os.homedir(), ".ao", DEV_STATE_SUBDIR, "running.json");
+	if (isDev) return path.join(os.homedir(), BRAND.stateDirName, DEV_STATE_SUBDIR, "running.json");
 	// Install-tied data keeps the handshake beside the data dir so CLI and the
 	// desktop agree when the profile is no longer under ~/.ao.
 	if (installHome.source !== "default") return path.join(desktopDataDir, "running.json");
 	return defaultRunFilePath(process.platform, process.env, os.homedir());
 }
 
+// Where the daemon's handshake file really is (see daemonHandshakeRunFile). runFilePath()
+// stays the anchor for the desktop's own state; use this one to find, adopt, restart or
+// supervise the daemon.
+function handshakeRunFilePath(): string | null {
+	return daemonHandshakeRunFile({
+		envRunFile: process.env.AO_RUN_FILE,
+		isDev,
+		stateRunFile: runFilePath(),
+		defaultRunFile: defaultRunFilePath(process.platform, process.env, os.homedir()),
+		installSource: installHome.source,
+	});
+}
+
 function editorStateDir(): string {
 	const runFile = runFilePath();
-	if (!runFile) throw new Error("Orchestrator state directory is not available.");
+	if (!runFile) throw new Error(productText("Orchestrator state directory is not available."));
 	return path.dirname(runFile);
 }
 
@@ -1654,6 +1682,18 @@ const configuredLoginShell = process.platform === "darwin" ? (os.userInfo().shel
 // events and inflate install/DAU counts. Set AO_TELEMETRY_REMOTE explicitly to
 // exercise the export path from a dev build.
 function telemetryOverrides(): Record<string, string> {
+	// Compile-time brand switch (BlueAshAI): the daemon gets no exporter, key, host or crash-report DSN, and
+	// the daemon enforces the same switch itself (config.Load), so a stray inherited variable cannot revive it.
+	if (!BRAND.remoteTelemetryEnabled) {
+		return {
+			AO_TELEMETRY_EVENTS: process.env.AO_TELEMETRY_EVENTS ?? "on",
+			AO_TELEMETRY_REMOTE: "off",
+			AO_TELEMETRY_POSTHOG_KEY: "",
+			AO_TELEMETRY_POSTHOG_HOST: "",
+			AO_SENTRY_DSN: "",
+			AO_TELEMETRY_APP_VERSION: process.env.AO_TELEMETRY_APP_VERSION ?? app.getVersion(),
+		};
+	}
 	return {
 		AO_TELEMETRY_EVENTS: process.env.AO_TELEMETRY_EVENTS ?? "on",
 		AO_TELEMETRY_REMOTE: process.env.AO_TELEMETRY_REMOTE ?? (isDev ? "off" : "posthog"),
@@ -1809,7 +1849,7 @@ async function ensureBundledTmuxStaged(): Promise<void> {
 	const source = bundledTmuxBinaryPath(app.isPackaged, process.resourcesPath, process.platform);
 	const destination = stableBundledTmuxBinaryPath(
 		app.isPackaged,
-		process.env.AO_DATA_DIR?.trim() || path.join(os.homedir(), ".ao"),
+		process.env.AO_DATA_DIR?.trim() || path.join(os.homedir(), BRAND.stateDirName),
 		app.getVersion(),
 		process.platform,
 		process.arch,
@@ -1886,7 +1926,7 @@ function daemonEnv(forceKeep = keepDaemonAlive(process.env)): NodeJS.ProcessEnv 
 	if (isDev) {
 		if (!process.env.AO_PORT) devExtras.AO_PORT = String(DEV_DAEMON_PORT);
 		if (!process.env.AO_RUN_FILE) devExtras.AO_RUN_FILE = runFilePath() ?? "";
-		if (!process.env.AO_DATA_DIR) devExtras.AO_DATA_DIR = path.join(os.homedir(), ".ao", DEV_STATE_SUBDIR, "data");
+		if (!process.env.AO_DATA_DIR) devExtras.AO_DATA_DIR = path.join(os.homedir(), BRAND.stateDirName, DEV_STATE_SUBDIR, "data");
 		devExtras.AO_ALLOWED_ORIGINS = devDaemonAllowedOrigins(
 			process.env.AO_ALLOWED_ORIGINS,
 			rendererUrl(),
@@ -1938,12 +1978,12 @@ function daemonIdentityError(launch: DaemonLaunchSpec, probe: DaemonProbe): stri
 			: false;
 		const executableMatches = probe.executablePath ? canonicalPathInside(probe.executablePath, launch.cwd) : false;
 		if (!probe.workingDirectory && !probe.startupWorkingDirectory && !probe.executablePath) {
-			return "An older Orchestrator daemon is already running, but it does not report its checkout identity. Stop it and restart this app.";
+			return productText("An older Orchestrator daemon is already running, but it does not report its checkout identity. Stop it and restart this app.");
 		}
 		if (!cwdMatches && !startupCwdMatches && !executableMatches) {
 			const actual =
 				probe.startupWorkingDirectory ?? probe.workingDirectory ?? probe.executablePath ?? "an unknown location";
-			return `Another Orchestrator daemon is already running from ${actual}; expected this checkout at ${launch.cwd}. Stop the other daemon before using this checkout.`;
+			return productText`Another Orchestrator daemon is already running from ${actual}; expected this checkout at ${launch.cwd}. Stop the other daemon before using this checkout.`;
 		}
 		return null;
 	}
@@ -1965,13 +2005,6 @@ function daemonIdentityError(launch: DaemonLaunchSpec, probe: DaemonProbe): stri
  * headless `ao start` daemons stay unlinked so they remain persistent after
  * app quit.
  */
-function supervisorPipeFromRunFile(rfp: string | null): string {
-	if (!rfp) return "\\\\.\\pipe\\ao-supervise";
-	const dir = path.basename(path.dirname(rfp));
-	if (dir === ".ao" || dir === "." || dir === "") return "\\\\.\\pipe\\ao-supervise";
-	return "\\\\.\\pipe\\ao-supervise-" + dir.replace(/[^a-zA-Z0-9-]/g, "-");
-}
-
 function dropBrowserRuntimeLink(): void {
 	browserRuntimeLink?.dispose();
 	browserRuntimeLink = null;
@@ -1998,7 +2031,7 @@ function reconnectBrowserRuntimeLink(): void {
 
 function establishBrowserRuntimeLink(): void {
 	if (!browserViewHost) return;
-	const rfp = runFilePath();
+	const rfp = handshakeRunFilePath();
 	if (!rfp) {
 		console.warn("AO: browser runtime link skipped; run-file path unavailable");
 		return;
@@ -2072,7 +2105,7 @@ function handleBrowserRuntimeRejection(reason: string): void {
 	disposeBrowserRuntimeLink();
 	setDaemonStatus({
 		state: "starting",
-		message: "Restarting the Orchestrator daemon to restore the browser runtime.",
+		message: productText("Restarting the Orchestrator daemon to restore the browser runtime."),
 	});
 	void startDaemon({ forceReplaceAdopted: true, trigger: "browser_runtime_recovery" });
 }
@@ -2122,7 +2155,7 @@ async function handleBrowserStreamControl(control: BrowserStreamControl): Promis
 
 function establishBrowserStreamLink(): void {
 	if (!browserViewHost) return;
-	const rfp = runFilePath();
+	const rfp = handshakeRunFilePath();
 	if (!rfp) return;
 	let runInfo: ReturnType<typeof parseRunFile> = null;
 	try {
@@ -2145,7 +2178,7 @@ function establishBrowserStreamLink(): void {
 }
 
 function establishSupervisorLink(): void {
-	const rfp = runFilePath();
+	const rfp = handshakeRunFilePath();
 	const addr =
 		process.platform === "win32"
 			? supervisorPipeFromRunFile(rfp)
@@ -2165,7 +2198,7 @@ function establishSupervisorLink(): void {
 async function inspectExistingDaemon(
 	launch: DaemonLaunchSpec,
 ): Promise<{ status: DaemonStatus; owner: string | undefined; appRunId: string | undefined } | null> {
-	const handshakePath = runFilePath();
+	const handshakePath = handshakeRunFilePath();
 	let runFileContents: string | null = null;
 	if (handshakePath) {
 		try {
@@ -2224,7 +2257,7 @@ async function refreshDaemonStatus(): Promise<DaemonStatus> {
 		lifecycleLog("daemon_unreachable", { previousState: daemonStatus.state, previousPid: daemonStatus.pid ?? null, decision: "mark_stopped_no_respawn" });
 		setDaemonStatus({
 			state: "stopped",
-			message: "Orchestrator daemon is no longer reachable.",
+			message: productText("Orchestrator daemon is no longer reachable."),
 			code: "daemon_unreachable",
 		});
 	}
@@ -2439,7 +2472,7 @@ async function startDaemonInner(startEpoch: number, autoRestartIntent: DaemonAut
 		// app-owned one in the gap. Acceptable: the window is tiny, the worst case is
 		// linking a headless daemon, and establishSupervisorLink disposes any prior
 		// link so nothing leaks.
-		const rfp = runFilePath();
+		const rfp = handshakeRunFilePath();
 		if (rfp) {
 			try {
 				const info = parseRunFile(await readFile(rfp, "utf8"));
@@ -2506,7 +2539,7 @@ async function startDaemonInner(startEpoch: number, autoRestartIntent: DaemonAut
 	// straight to spawn (the new daemon overwrites a stale run-file itself); a live
 	// process that is left alone is logged below.
 	const orphanProbe = await readDaemonProbe(resolvedDaemonPort(), "healthz");
-	const runFilePath_ = runFilePath();
+	const runFilePath_ = handshakeRunFilePath();
 	let runFile: ReturnType<typeof parseRunFile> = null;
 	if (runFilePath_) {
 		try {
@@ -2563,7 +2596,7 @@ async function startDaemonInner(startEpoch: number, autoRestartIntent: DaemonAut
 	if (launch.source === "bundled" && !existsSync(launch.command)) {
 		setDaemonStatus({
 			state: "error",
-			message: `Bundled Orchestrator daemon binary was not found at ${launch.command}. Rebuild the desktop package.`,
+			message: productText`Bundled Orchestrator daemon binary was not found at ${launch.command}. Rebuild the desktop package.`,
 			code: "binary_missing",
 		});
 		return daemonStatus;
@@ -2574,7 +2607,7 @@ async function startDaemonInner(startEpoch: number, autoRestartIntent: DaemonAut
 		if (autoRestartIntent && startCancelled()) return daemonStatus;
 		setDaemonStatus({
 			state: "error",
-			message: `Could not stage Orchestrator's bundled tmux under the Orchestrator data directory: ${(err as Error).message}`,
+			message: productText`Could not stage Orchestrator's bundled tmux under the Orchestrator data directory: ${(err as Error).message}`,
 			code: "binary_missing",
 		});
 		return daemonStatus;
@@ -2594,7 +2627,7 @@ async function startDaemonInner(startEpoch: number, autoRestartIntent: DaemonAut
 			// and leave the UI stuck on "starting". Report it as a failure instead.
 			setDaemonStatus({
 				state: "error",
-				message: `Could not create the Orchestrator data directory at ${launch.cwd}: ${(err as Error).message}`,
+				message: productText`Could not create the Orchestrator data directory at ${launch.cwd}: ${(err as Error).message}`,
 				code: "datadir_unwritable",
 			});
 			return daemonStatus;
@@ -2636,7 +2669,7 @@ async function startDaemonInner(startEpoch: number, autoRestartIntent: DaemonAut
 	let keepDaemonLogFd: number | undefined;
 	let stdio: "pipe" | "ignore" | ["pipe", number | "ignore", number | "ignore"] = "pipe";
 	if (keep) {
-		const logPath = path.join(os.homedir(), ".ao", "daemon.log");
+		const logPath = path.join(os.homedir(), BRAND.stateDirName, "daemon.log");
 		try {
 			keepDaemonLogFd = openSync(logPath, "a");
 			stdio = ["pipe", keepDaemonLogFd, keepDaemonLogFd];
@@ -2783,7 +2816,7 @@ async function startDaemonInner(startEpoch: number, autoRestartIntent: DaemonAut
 		});
 	}
 
-	const handshakePath = runFilePath();
+	const handshakePath = handshakeRunFilePath();
 	if (handshakePath) {
 		runFileTimer = setInterval(() => {
 			readFile(handshakePath, "utf8")
@@ -2977,7 +3010,7 @@ function killDaemon(child: ChildProcess): void {
 }
 
 async function readRunFileState(): Promise<{ present: boolean; pid: number | null }> {
-	const rfp = runFilePath();
+	const rfp = handshakeRunFilePath();
 	if (rfp === null) return { present: true, pid: null };
 	try {
 		return { present: true, pid: parseRunFile(await readFile(rfp, "utf8"))?.pid ?? null };
@@ -3055,7 +3088,7 @@ async function shutdownDaemonForDesktopQuit(): Promise<void> {
 		status: daemonStatus,
 		preserveAgents: () => preserveAgentsOnQuit || isUpdateRestartRequested(),
 		readRunInfo: async () => {
-			const handshakePath = runFilePath();
+			const handshakePath = handshakeRunFilePath();
 			if (!handshakePath) throw new Error("Daemon ownership record is unavailable");
 			return parseRunFile(await readFile(handshakePath, "utf8"));
 		},
@@ -3101,7 +3134,7 @@ function stopDaemon(): DaemonStatus {
 function reportDaemonRestartFailure(error: unknown): DaemonStatus {
 	setDaemonStatus({
 		state: "error",
-		message: `Could not restart the Orchestrator daemon: ${error instanceof Error ? error.message : String(error)}`,
+		message: productText`Could not restart the Orchestrator daemon: ${error instanceof Error ? error.message : String(error)}`,
 		details: daemonOutput.trim() || undefined,
 		code: "spawn_failed",
 	});
@@ -3151,7 +3184,7 @@ async function restartDaemon(): Promise<DaemonStatus> {
 		// a replacement instead of collapsing back to a code-less stopped state.
 		setDaemonStatus({
 			state: "error",
-			message: "Orchestrator daemon is still stopping. It will restart automatically when shutdown completes.",
+			message: productText("Orchestrator daemon is still stopping. It will restart automatically when shutdown completes."),
 			details: daemonOutput.trim() || undefined,
 			code: "not_ready",
 		});
@@ -3322,7 +3355,7 @@ async function triageEnv(): Promise<NodeJS.ProcessEnv> {
 		...env,
 		AO_DEV_DAEMON_BINARY: daemonLaunchEnv().AO_DEV_DAEMON_BINARY,
 		AO_DATA_DIR: path.resolve(desktopDataDir),
-		AO_RUN_FILE: path.resolve(runFilePath() ?? path.join(desktopDataDir, "running.json")),
+		AO_RUN_FILE: path.resolve(handshakeRunFilePath() ?? path.join(desktopDataDir, "running.json")),
 	};
 }
 ipcMain.handle("triage.launch", async () => launchTriageInTerminal(await triageEnv()));
@@ -4456,7 +4489,7 @@ ipcMain.handle("cloud:takePendingShareLink", () => {
 function isShareDeepLink(raw: string): boolean {
 	try {
 		const url = new URL(raw);
-		return url.protocol === "ao-app:" && url.hostname === "share";
+		return url.protocol === `${BRAND.protocolScheme}:` && url.hostname === "share";
 	} catch {
 		return false;
 	}
@@ -4528,7 +4561,7 @@ async function handleCloudDeepLinkAndFocus(url: string): Promise<void> {
 function isBillingDeepLink(raw: string): boolean {
 	try {
 		const url = new URL(raw);
-		return url.protocol === "ao-app:" && url.hostname === "billing";
+		return url.protocol === `${BRAND.protocolScheme}:` && url.hostname === "billing";
 	} catch {
 		return false;
 	}
@@ -4543,7 +4576,7 @@ app.on("open-url", (event, url) => {
 });
 
 app.on("second-instance", (_event, argv) => {
-	const deepLink = argv.find((value) => value.startsWith("ao-app://"));
+	const deepLink = argv.find((value) => value.startsWith(`${BRAND.protocolScheme}://`));
 	if (deepLink) {
 		void handleCloudDeepLinkAndFocus(deepLink);
 		return;
@@ -4584,6 +4617,13 @@ function initAutoUpdates(): void {
 	const runFile = runFilePath();
 	if (!runFile) return;
 	const stateDir = path.dirname(runFile);
+	// Compile-time brand switch (BlueAshAI): no first-run prompt, no updater, no timers. The only work is
+	// making sure the profile on disk says "disabled", which also clears an "Enable auto-updates" choice
+	// made in an earlier preview. Nothing here touches the network.
+	if (!UPDATES_ENABLED) {
+		void disableUpdateSettingsOnDisk(stateDir).catch((err) => console.warn("update settings migration failed:", err));
+		return;
+	}
 	// Route update pushes at the shell WebContents, the same target daemon status
 	// uses. The shell is a BaseWindow + WebContentsView (#3750), which
 	// BrowserWindow.getAllWindows() does not return, so the updater cannot find
@@ -4654,7 +4694,7 @@ app.whenReady().then(async () => {
 		// First launch into an install-tied data dir: copy existing ~/.ao/data
 		// when the new location is empty. Never deletes the profile copy.
 		if (installHome.source === "marker") {
-			const defaultData = path.join(os.homedir(), ".ao", "data");
+			const defaultData = path.join(os.homedir(), BRAND.stateDirName, "data");
 			const destHasDb = await pathExists(path.join(installHome.dataDir, "ao.db"));
 			const sourceHasDb = await pathExists(path.join(defaultData, "ao.db"));
 			if (!destHasDb && sourceHasDb && path.resolve(defaultData) !== path.resolve(installHome.dataDir)) {
@@ -4763,9 +4803,9 @@ app.whenReady().then(async () => {
 					buttons: ["Move old copies to Trash", "Not now"],
 					defaultId: 0,
 					cancelId: 1,
-					title: "Remove old Orchestrator copies",
+					title: productText("Remove old Orchestrator copies"),
 					message: `Old copies of ${APP_DISPLAY_NAME} can replace your updated app.`,
-					detail: `${formatStaleAppCopies(copies)}\n\nMove these copies to Trash to prevent another downgrade. Your Orchestrator projects and sessions will not be removed.`,
+					detail: productText`${formatStaleAppCopies(copies)}\n\nMove these copies to Trash to prevent another downgrade. Your Orchestrator projects and sessions will not be removed.`,
 					noLink: true,
 				});
 				return result.response === 0;
@@ -4777,7 +4817,7 @@ app.whenReady().then(async () => {
 					buttons: ["OK"],
 					defaultId: 0,
 					title: "Some old copies could not be removed",
-					message: "Move these copies to Trash manually before launching Orchestrator again.",
+					message: productText("Move these copies to Trash manually before launching Orchestrator again."),
 					detail: paths.join("\n"),
 					noLink: true,
 				});
@@ -4836,7 +4876,7 @@ app.whenReady().then(async () => {
 	if (browserQuitRequested) return;
 	// Not awaited: launch must not wait on this network fetch (up to 10 s). It
 	// runs once the window exists so its dialogs attach to it.
-	if (app.isPackaged) {
+	if (app.isPackaged && UPDATES_ENABLED) {
 		void import("./main/desktop-version-floor")
 			.then(({ checkDesktopVersionFloor }) => checkDesktopVersionFloor({
 					parent: () => mainWindow,
@@ -4852,7 +4892,7 @@ app.whenReady().then(async () => {
 
 	// Windows/Linux: on first launch, the deep-link URL may arrive as a
 	// process.argv entry (e.g. ao-app://callback?token=...).
-	const deepLinkArg = process.argv.find((a) => a.startsWith("ao-app://"));
+	const deepLinkArg = process.argv.find((a) => a.startsWith(`${BRAND.protocolScheme}://`));
 	if (deepLinkArg) {
 		void handleCloudDeepLinkAndFocus(deepLinkArg);
 	}

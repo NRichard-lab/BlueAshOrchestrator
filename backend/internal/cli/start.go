@@ -13,22 +13,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 )
-
-// releaseRepo is the GitHub "owner/repo" that `ao start` fetches the desktop app
-// from. It defaults to the production target and is overridable at build time so
-// a test binary fetches from the fork without a source edit:
-//
-//	go build -ldflags "-X github.com/aoagents/agent-orchestrator/backend/internal/cli.releaseRepo=harshitsinghbhandari/agent-orchestrator" ./cmd/ao
-//
-// Mirrors how version.go's Version var is stamped by release tooling.
-//
-// Untrivial-ai is the org the repo was transferred to in July 2026. The old
-// AgentWrapper URLs still resolve only through GitHub's rename redirect, which
-// is not a contract: the same staleness that stranded the baked update feed
-// (#3523) would strand every `ao start` download the day that redirect stops.
-var releaseRepo = "Untrivial-ai/agent-orchestrator"
 
 // appBundleName is the macOS bundle directory name produced by electron-forge
 // (spaced, per frontend/forge.config.ts).
@@ -67,8 +54,8 @@ func newStartCommand(ctx *commandContext) *cobra.Command {
 	opts := startOptions{}
 	cmd := &cobra.Command{
 		Use:   "start",
-		Short: "Fetch (if needed) and open the Agent Orchestrator desktop app",
-		Long: "Fetch (if needed) and open the Agent Orchestrator desktop app.\n\n" +
+		Short: brand.Text("Fetch (if needed) and open the Agent Orchestrator desktop app"),
+		Long: brand.Text("Fetch (if needed) and open the Agent Orchestrator desktop app.\n\n") +
 			"The desktop app now owns the daemon, state, and updates. `ao start` no\n" +
 			"longer runs a daemon: it resolves the installed app (or downloads the\n" +
 			"latest release), opens it, and exits.",
@@ -221,7 +208,7 @@ func knownAppLocations() []string {
 		}
 		// Per-machine fallback (if a user chose an all-users install).
 		if pf := os.Getenv("ProgramFiles"); pf != "" {
-			paths = append(paths, filepath.Join(pf, "Agent Orchestrator", "agent-orchestrator.exe"))
+			paths = append(paths, filepath.Join(pf, brand.WindowsInstallDirName, brand.WindowsExeName))
 		}
 		return paths
 	case "linux":
@@ -238,7 +225,7 @@ func knownAppLocations() []string {
 // windowsInstalledExe is the default per-user electron-builder NSIS install
 // target for the app exe under %LOCALAPPDATA%.
 func windowsInstalledExe(localAppData string) string {
-	return filepath.Join(localAppData, "Programs", "Agent Orchestrator", "agent-orchestrator.exe")
+	return filepath.Join(localAppData, "Programs", brand.WindowsInstallDirName, brand.WindowsExeName)
 }
 
 // linuxAppImagePath is the stable location `ao start` downloads the AppImage to
@@ -388,7 +375,10 @@ func (c *commandContext) fetchAppDarwin(ctx context.Context, w io.Writer) (strin
 	if err != nil {
 		return "", err
 	}
-	url := downloadURL(asset)
+	url, err := downloadURL(asset)
+	if err != nil {
+		return "", err
+	}
 
 	stateDir, err := aoStateDir()
 	if err != nil {
@@ -436,7 +426,10 @@ func (c *commandContext) fetchAppWindows(ctx context.Context, w io.Writer) (stri
 	if err != nil {
 		return "", err
 	}
-	url := downloadURL(asset)
+	url, err := downloadURL(asset)
+	if err != nil {
+		return "", err
+	}
 
 	stateDir, err := aoStateDir()
 	if err != nil {
@@ -484,7 +477,10 @@ func (c *commandContext) fetchAppLinux(ctx context.Context, w io.Writer) (string
 	if err != nil {
 		return "", err
 	}
-	url := downloadURL(asset)
+	url, err := downloadURL(asset)
+	if err != nil {
+		return "", err
+	}
 
 	appPath := linuxAppImagePath()
 	if err := os.MkdirAll(filepath.Dir(appPath), 0o750); err != nil {
@@ -529,6 +525,15 @@ func (c *commandContext) download(ctx context.Context, w io.Writer, url, asset, 
 	// tests still reach their httptest server.
 	client := *c.deps.HTTPClient
 	client.Timeout = 0
+	// A bootstrap download must stay on the update server it was requested from;
+	// a redirect to another host would be a silent fallback to a different plane.
+	origin := req.URL
+	client.CheckRedirect = func(next *http.Request, _ []*http.Request) error {
+		if next.URL.Scheme != origin.Scheme || next.URL.Host != origin.Host {
+			return fmt.Errorf("refusing redirect from %s to %s", origin.Host, next.URL.Host)
+		}
+		return nil
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -542,9 +547,9 @@ func (c *commandContext) download(ctx context.Context, w io.Writer, url, asset, 
 	// percentage is unknown and we report transferred bytes instead.
 	total := resp.ContentLength
 	if total > 0 {
-		_, _ = fmt.Fprintf(w, "Downloading Agent Orchestrator (%s, ~%s) from %s...\n", asset, humanBytes(total), releaseRepo)
+		_, _ = fmt.Fprintf(w, brand.Text("Downloading Agent Orchestrator (%s, ~%s) from %s...\n"), asset, humanBytes(total), req.URL.Host)
 	} else {
-		_, _ = fmt.Fprintf(w, "Downloading Agent Orchestrator (%s) from %s...\n", asset, releaseRepo)
+		_, _ = fmt.Fprintf(w, brand.Text("Downloading Agent Orchestrator (%s) from %s...\n"), asset, req.URL.Host)
 	}
 
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
@@ -644,7 +649,7 @@ func assetName() (string, error) {
 		if _, err := requireAMD64(); err != nil {
 			return "", err
 		}
-		return "agent-orchestrator-win32-x64.exe", nil
+		return brand.WindowsAssetName, nil
 	case "linux":
 		if _, err := requireAMD64(); err != nil {
 			return "", err
@@ -675,11 +680,6 @@ func assetArch(goarch string) (string, error) {
 	default:
 		return "", fmt.Errorf("ao start: unsupported architecture %q", goarch)
 	}
-}
-
-// downloadURL builds the constant releases/latest/download URL for asset.
-func downloadURL(asset string) string {
-	return fmt.Sprintf("https://github.com/%s/releases/latest/download/%s", releaseRepo, asset)
 }
 
 // openApp launches the resolved bundle detached and reports whether it launched
@@ -720,8 +720,8 @@ func (c *commandContext) openApp(ctx context.Context, appPath string) (bool, err
 // printDeprecationNotice explains the new role of the npm `ao` binary. Keep it
 // honest: Track B (live auto-update) is not done, so it does not promise it.
 func (c *commandContext) printDeprecationNotice(w io.Writer) {
-	_, _ = fmt.Fprint(w, "Agent Orchestrator is now a desktop app, and the npm `ao` is just its launcher.\n"+
-		"The app is distributed from the website and GitHub Releases; it owns the daemon and updates itself.\n"+
+	_, _ = fmt.Fprint(w, brand.Text("Agent Orchestrator is now a desktop app, and the npm `ao` is just its launcher.\n")+
+		"The app is distributed from your BlueAsh download page; it owns the daemon and updates itself.\n"+
 		"You can keep running `ao start` to fetch (if needed) and open it.\n")
 }
 

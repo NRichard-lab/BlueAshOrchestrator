@@ -1,12 +1,14 @@
 name: Release latest guard
 
-# Guard against accidental non-stable GitHub releases taking over
-# /releases/latest and breaking electron-updater's stable channel.
+# Guards the optional GitHub Releases MIRROR of this repository (the one it runs
+# in) against accidental non-stable releases taking over /releases/latest. The
+# desktop update plane is the BlueAsh update server (docs/update-server.md), not
+# GitHub Releases, so this guard protects the mirror's download links only.
 on:
   release:
     types: [published, edited, released]
-  schedule:
-    - cron: "17 * * * *"
+  # The hourly schedule is removed: BlueAshAI has no in-app update plane, so a poll of the GitHub
+  # Releases mirror guards nothing the product reads. It still runs on release events and manually.
   workflow_dispatch:
 
 jobs:

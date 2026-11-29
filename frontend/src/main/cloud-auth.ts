@@ -1,3 +1,4 @@
+import { productText } from "../shared/brand-text";
 import { createWorkOS, type User } from "@workos-inc/node";
 import { app, dialog, ipcMain, safeStorage, shell } from "electron";
 import { createHash } from "node:crypto";
@@ -17,6 +18,7 @@ import { isWebDistinctId, type CloudAccount, type CloudSignInContext } from "../
 // functions, so the static ES cycle is safe at module-init time.
 import { revokeLocalSession } from "./cloud-auth-local";
 import { providerAuthFlow } from "./provider-auth-flow";
+import { BRAND } from "../shared/brand";
 
 // persistLocalClaudeOAuthToken writes a captured Claude setup-token under the AO
 // data dir so local claude sessions can authenticate with the SAME credential
@@ -192,7 +194,7 @@ export function resolveCloudAuthDir(
 ): string {
   const configured = env.AO_DATA_DIR?.trim();
   if (configured) return path.resolve(launchWorkingDirectory, configured);
-  return isPackaged ? path.join(homeDir, ".ao") : path.join(homeDir, ".ao", "dev");
+  return isPackaged ? path.join(homeDir, BRAND.stateDirName) : path.join(homeDir, BRAND.stateDirName, "dev");
 }
 
 function storePath(dataDir: string): string {
@@ -578,7 +580,7 @@ export async function handleCloudDeepLink(
 ): Promise<CloudDeepLinkSignIn | null> {
   if (!workos) throw new Error("WorkOS is not configured.");
   const url = new URL(rawURL);
-  if (url.protocol !== "ao-app:" || url.hostname !== "callback") return null;
+  if (url.protocol !== `${BRAND.protocolScheme}:` || url.hostname !== "callback") return null;
   const error = url.searchParams.get("error");
   if (error) {
     throw new Error(
@@ -642,7 +644,7 @@ function startLoopbackCallbackServer(dataDir: string): void {
         res.end(
           CALLBACK_HTML(
             "Signed in to Orchestrator Cloud",
-            "You can close this tab and return to Orchestrator.",
+            productText("You can close this tab and return to Orchestrator."),
           ),
         );
       } catch (callbackError) {
@@ -651,7 +653,7 @@ function startLoopbackCallbackServer(dataDir: string): void {
         res.end(
           CALLBACK_HTML(
             "Sign-in failed",
-            "Return to Orchestrator and try signing in again.",
+            productText("Return to Orchestrator and try signing in again."),
           ),
         );
       } finally {
@@ -690,9 +692,9 @@ function signInFailureDetail(error: unknown): string {
     return "The WorkOS response could not be verified. Start sign-in again to continue.";
   }
   if (message.includes("network") || message.includes("fetch")) {
-    return "Orchestrator could not reach WorkOS. Check your connection and try again.";
+    return productText("Orchestrator could not reach WorkOS. Check your connection and try again.");
   }
-  return "Orchestrator could not complete WorkOS sign-in. Please try again.";
+  return productText("Orchestrator could not complete WorkOS sign-in. Please try again.");
 }
 
 export async function showCloudSignInFailure(error: unknown): Promise<void> {
@@ -722,7 +724,12 @@ export async function showCloudSignInFailure(error: unknown): Promise<void> {
 // A development build pointed at a deep-link redirect (AO_CLOUD_AUTH_REDIRECT
 // set to a bounce page or ao-app://callback) does need the scheme. It claims it
 // for as long as it runs and gives it back when it quits.
+// AO_SKIP_PROTOCOL_REGISTRATION=1 makes this instance neither claim nor release the
+// scheme. It exists for isolated test instances (for example the packaged-build
+// egress harness): the registration is per OS user, not per data directory, so
+// without it a test build would repoint the real installed app's deep links.
 export function registerCloudProtocol(): void {
+  if (process.env.AO_SKIP_PROTOCOL_REGISTRATION === "1") return;
   // A dev build is launched as `electron <app dir>`; Windows ties the scheme to
   // that exact command, so every call below names it.
   const devApp: [path?: string, args?: string[]] =
@@ -731,15 +738,15 @@ export function registerCloudProtocol(): void {
       : [];
   const canRelease = process.platform !== "linux";
   if (!app.isPackaged && useLoopbackRedirect) {
-    if (canRelease && app.isDefaultProtocolClient("ao-app", ...devApp)) {
-      app.removeAsDefaultProtocolClient("ao-app", ...devApp);
+    if (canRelease && app.isDefaultProtocolClient(BRAND.protocolScheme, ...devApp)) {
+      app.removeAsDefaultProtocolClient(BRAND.protocolScheme, ...devApp);
     }
     return;
   }
-  app.setAsDefaultProtocolClient("ao-app", ...devApp);
+  app.setAsDefaultProtocolClient(BRAND.protocolScheme, ...devApp);
   if (!app.isPackaged && canRelease) {
     app.once("will-quit", () => {
-      app.removeAsDefaultProtocolClient("ao-app", ...devApp);
+      app.removeAsDefaultProtocolClient(BRAND.protocolScheme, ...devApp);
     });
   }
 }
@@ -786,7 +793,7 @@ export function installCloudIPC(
         title: "WorkOS not configured",
         message: "WorkOS sign-in is not configured.",
         detail:
-          "Set VITE_WORKOS_CLIENT_ID and restart Orchestrator to enable sign-in.",
+          productText("Set VITE_WORKOS_CLIENT_ID and restart Orchestrator to enable sign-in."),
       });
       return;
     }

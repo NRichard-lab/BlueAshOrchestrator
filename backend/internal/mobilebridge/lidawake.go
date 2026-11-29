@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
@@ -28,7 +29,7 @@ const lidHelperLabel = "com.aoagents.mobile-wake"
 // upgraded before the native coordinator can be used.
 func IsLidHelperUpgrade(err error) bool { return errors.Is(err, errLidHelperUpgrade) }
 
-var errLidHelperUpgrade = errors.New("registered wake helper is incompatible; open the lid, turn closed-lid wake off in every Orchestrator instance and wait for recovery to finish, then run in Terminal: launchctl bootout gui/$(id -u)/com.aoagents.mobile-wake; turn closed-lid wake on again")
+var errLidHelperUpgrade = errors.New(brand.Text("registered wake helper is incompatible; open the lid, turn closed-lid wake off in every Orchestrator instance and wait for recovery to finish, then run in Terminal: launchctl bootout gui/$(id -u)/com.aoagents.mobile-wake; turn closed-lid wake on again"))
 
 // LidAwake is a lease client for the independent, launchd-owned coordinator.
 // Default-data AO instances for this login share ~/.ao/data/wake. Custom data
@@ -95,7 +96,7 @@ func NewLidAwake(pid int, binary, dataDir string) *LidAwake {
 	}
 	// Host power is global. Scratch/custom data roots must not install or
 	// join the production coordinator; independent roots cannot own that bit.
-	if filepath.Clean(dataDir) != filepath.Join(home, ".ao", "data") {
+	if filepath.Clean(dataDir) != filepath.Join(home, brand.StateDirName, "data") {
 		l.reason = "isolated_data_dir"
 		return l
 	}

@@ -10,32 +10,43 @@ import MakerNSIS from "./makers/maker-nsis";
 import MakerDMG, { isSigningConfigured, sealDmg, verifyDmg, verifyMacArtifact } from "./makers/maker-dmg";
 import { machoHasX86_64Slice } from "./makers/macho-archs";
 import MakerAppImage from "./makers/maker-appimage";
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BUNDLED_TMUX_VERSION } from "./scripts/tmux-version.mjs";
 import { checkMacDmgLayout } from "./scripts/build-mac-dmg.mjs";
+import { parseReleaseRepo, resolveAppUpdateYml } from "./makers/update-feed";
+import { resolveTestIdentity, testInstallerInclude } from "./makers/test-identity";
+import { resolveBrand } from "./src/shared/brand";
 
-// Default GitHub release target (production). Releases land on Untrivial-ai
-// (the org the repo was transferred to in July 2026; AgentWrapper and aoagents
-// are prior homes). Builds cut by CI must NOT rely on this fallback: the
-// workflows set AO_RELEASE_REPO to the repo they run in, and build-artifacts.yml
-// asserts the baked app-update.yml matches it, so a future org/repo rename
-// fails the build instead of stranding the fleet on a redirect (#3523).
-const DEFAULT_RELEASE_REPO = "Untrivial-ai/agent-orchestrator";
+// Local update-test builds get their own executable name, appId, product name, installer
+// name and updater cache (see makers/test-identity.ts); production builds are unchanged.
+const TEST_IDENTITY = resolveTestIdentity(process.env);
+
+// Product profile (src/shared/brands.json). AO_BRAND=blueashai is the production build setting; unset
+// keeps the legacy Orchestrator identity. A test identity, when present, overrides the names below.
+const PRODUCT = resolveBrand(process.env.AO_BRAND);
+
+// The update plane is a BlueAsh-owned HTTPS origin (AO_UPDATE_ORIGIN, validated by
+// parseUpdateOrigin). There is deliberately NO default origin and no upstream
+// fallback: packaging without a valid origin fails, unless
+// AO_ALLOW_UNCONFIGURED_UPDATE_ORIGIN=1 is set for a local build, which bakes an
+// app-update.yml with no feed so the packaged app has updates disabled.
+// AO_RELEASE_REPO is now only the optional GitHub *publisher* target (see
+// `publishers` below); it never selects where clients update from.
 
 // The packaged binary name (no extension). Single source of truth: the packager
 // names the exe/ELF from this, and the NSIS + deb makers must point their
 // shortcut/launcher at the SAME name. Drift here means a broken Start menu
 // shortcut on Windows (#2414) or "could not find the Electron app binary" on deb.
-const EXECUTABLE_NAME = "agent-orchestrator";
+const EXECUTABLE_NAME = TEST_IDENTITY?.executableName ?? PRODUCT.executableName;
 export const WINDOWS_DISPLAY_NAME = "Orchestrator.inc";
 const AUTH_PROTOCOL = {
 	name: "Orchestrator authentication callback",
-	schemes: ["ao-app"],
+	schemes: [PRODUCT.protocolScheme],
 };
-const AUTH_PROTOCOL_MIME_TYPE = "x-scheme-handler/ao-app";
+const AUTH_PROTOCOL_MIME_TYPE = `x-scheme-handler/${PRODUCT.protocolScheme}`;
 const PACKAGED_EXTERNAL_DEPENDENCIES = [
 	"/node_modules/better-sqlite3",
 	"/node_modules/bindings",
@@ -69,7 +80,7 @@ async function prepareNativeDependencies(platform: NodeJS.Platform, arch: string
 // Packager app name. It sets the bundle filename ("<name>.app"), which the
 // installed path, updater, and `ao start` keep using, so it is not the label
 // people see in Finder.
-const PACKAGER_NAME = "Agent Orchestrator";
+const PACKAGER_NAME = TEST_IDENTITY?.packagerName ?? PRODUCT.packagerName;
 
 // Finder uses the localized label only when the base display name matches the
 // bundle filename, but the packager defaults it to the executable name. Set it,
@@ -159,16 +170,36 @@ export function macSignOptionsForFile(filePath: string): { entitlements?: string
 	return machoHasX86_64Slice(filePath) ? { entitlements: ACP_RUNTIME_NODE_ENTITLEMENTS } : {};
 }
 
-// parseReleaseRepo turns an "owner/repo" string (from AO_RELEASE_REPO) into the
-// publisher-github { owner, name } shape, falling back to the production default
-// when unset or malformed.
-function parseReleaseRepo(value: string | undefined): { owner: string; name: string } {
-	const [owner, name] = (value || DEFAULT_RELEASE_REPO).split("/");
-	if (!owner || !name) {
-		const [defOwner, defName] = DEFAULT_RELEASE_REPO.split("/");
-		return { owner: defOwner, name: defName };
+function githubPublishers(): ForgeConfig["publishers"] {
+	if (!PRODUCT.updatesEnabled) {
+		// A profile with updates compiled out never publishes a release feed, so a publish target is a mistake.
+		if (process.env.AO_RELEASE_REPO) {
+			throw new Error(`AO_RELEASE_REPO must not be set for the ${PRODUCT.displayName} build: its product profile has updates disabled.`);
+		}
+		return [];
 	}
-	return { owner, name };
+	const repository = parseReleaseRepo(process.env.AO_RELEASE_REPO);
+	if (!repository) return [];
+	return [
+		{
+			name: "@electron-forge/publisher-github",
+			config: {
+				repository,
+				prerelease: process.env.AO_RELEASE_PRERELEASE === "true",
+				draft: false,
+				// Compose the body from merged PRs so release notes are not empty.
+				generateReleaseNotes: true,
+			},
+		},
+	];
+}
+
+function writeTestInstallerInclude(identity: NonNullable<typeof TEST_IDENTITY>): string {
+	const dir = path.join(__dirname, "out", "test-identity");
+	mkdirSync(dir, { recursive: true });
+	const file = path.join(dir, `installer-${identity.id}.nsh`);
+	writeFileSync(file, testInstallerInclude(identity, readFileSync(path.join(__dirname, "resources", "installer.nsh"), "utf8")));
+	return file;
 }
 
 const config: ForgeConfig = {
@@ -179,14 +210,14 @@ const config: ForgeConfig = {
 		// runtime dependency tree explicitly; AutoUnpackNativesPlugin then places
 		// the .node binary outside app.asar.
 		ignore: ignoreFromVitePackage,
-		appBundleId: "dev.agent-orchestrator.desktop",
+		appBundleId: PRODUCT.appId,
 		name: PACKAGER_NAME,
 		executableName: EXECUTABLE_NAME,
 		// Match the Windows installer without changing the executable name.
 		win32metadata: {
-			FileDescription: WINDOWS_DISPLAY_NAME,
-			InternalName: WINDOWS_DISPLAY_NAME,
-			ProductName: WINDOWS_DISPLAY_NAME,
+			FileDescription: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
+			InternalName: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
+			ProductName: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
 		},
 		extendInfo: {
 			// macOS 26+ draws the Icon Composer icon from Resources/Assets.car;
@@ -249,12 +280,12 @@ const config: ForgeConfig = {
 	hooks: {
 		// electron-forge does not generate app-update.yml (electron-builder does);
 		// electron-updater reads it from the app's Resources dir at runtime to know
-		// which GitHub repo to pull from, else it throws ENOENT during download.
+		// which update server to pull from, else it throws ENOENT during download.
 		// Generate it in prePackage (BEFORE osxSign) and ship it via extraResource
 		// above, so it is copied into the bundle and SIGNED as part of the seal.
 		// Writing it after signing (a postPackage hook) adds an unsealed resource
-		// and macOS reports the app as "damaged". owner/repo are baked from
-		// AO_RELEASE_REPO at build time.
+		// and macOS reports the app as "damaged". The generic-provider url is baked
+		// from AO_UPDATE_ORIGIN at build time.
 		prePackage: async (_forgeConfig, platform, arch) => {
 			await prepareNativeDependencies(platform as NodeJS.Platform, arch);
 			if (platform === "darwin") {
@@ -268,15 +299,7 @@ const config: ForgeConfig = {
 				if (dictationBuild.error) throw dictationBuild.error;
 				if (dictationBuild.status !== 0) throw new Error("macOS dictation helper build failed");
 			}
-			const { owner, name } = parseReleaseRepo(process.env.AO_RELEASE_REPO);
-			const yml = [
-				"provider: github",
-				`owner: ${owner}`,
-				`repo: ${name}`,
-				"updaterCacheDirName: agent-orchestrator-updater",
-				"",
-			].join("\n");
-			writeFileSync("app-update.yml", yml);
+			writeFileSync("app-update.yml", resolveAppUpdateYml(process.env));
 		},
 		packageAfterPrune: async (_forgeConfig, buildPath) => {
 			const nativeModule = path.join(
@@ -389,17 +412,27 @@ const config: ForgeConfig = {
 		// custom install dir or proper uninstaller (issue #401).
 		new MakerNSIS(
 			{
-				appId: "dev.agent-orchestrator.desktop",
+				appId: TEST_IDENTITY?.appId ?? PRODUCT.appId,
 				// The name shown in the installer, the updater, the shortcuts, and
 				// Windows Apps. It matches the app's display name in main.ts.
-				productName: WINDOWS_DISPLAY_NAME,
+				productName: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
 				// Match the packaged binary name so the Start menu shortcut targets
 				// the real "agent-orchestrator.exe" (not "Agent Orchestrator.exe").
 				executableName: EXECUTABLE_NAME,
 				icon: "assets/icon.ico",
 				// Keep the installer filename unchanged. electron-builder names it
 				// after productName by default.
-				nsis: { artifactName: "Agent Orchestrator Setup ${version}.${ext}" },
+				nsis: TEST_IDENTITY
+					? {
+							artifactName: TEST_IDENTITY.installerArtifactName,
+							// A test install must not add shortcuts to the real user profile.
+							createDesktopShortcut: false,
+							createStartMenuShortcut: false,
+							// Production include + the test-only ao-instance.json pin (see makers/test-identity.ts).
+							include: writeTestInstallerInclude(TEST_IDENTITY),
+						}
+					: { artifactName: PRODUCT.installerArtifactName },
+				...(TEST_IDENTITY ? { compression: "store" as const } : {}),
 			},
 			["win32"],
 		),
@@ -442,7 +475,7 @@ const config: ForgeConfig = {
 					bin: EXECUTABLE_NAME,
 					icon: "assets/icon.png",
 					maintainer: appPackage.author,
-					homepage: "https://github.com/aoagents/agent-orchestrator",
+					homepage: "https://github.com/NRichard-lab/BlueAshOrchestrator",
 					mimeType: [AUTH_PROTOCOL_MIME_TYPE],
 				},
 			},
@@ -454,35 +487,16 @@ const config: ForgeConfig = {
 					icon: "assets/icon.png",
 					// rpmbuild rejects a spec with an empty License field.
 					license: "MIT",
-					homepage: "https://github.com/aoagents/agent-orchestrator",
+					homepage: "https://github.com/NRichard-lab/BlueAshOrchestrator",
 					mimeType: [AUTH_PROTOCOL_MIME_TYPE],
 				},
 			},
 		},
 	],
-	publishers: [
-		{
-			name: "@electron-forge/publisher-github",
-			// Release target is build-time overridable so a fork run publishes to the
-			// fork without a source edit. AO_RELEASE_REPO is "owner/repo"; it defaults
-			// to the production target. The dev/test loop sets
-			// AO_RELEASE_REPO=harshitsinghbhandari/agent-orchestrator (spec §1.1, §8).
-			// Note: aoagents/agent-orchestrator and AgentWrapper/agent-orchestrator
-			// are prior homes and intentionally NOT the default; releases land on
-			// Untrivial-ai.
-			config: {
-				repository: parseReleaseRepo(process.env.AO_RELEASE_REPO),
-				prerelease: process.env.AO_RELEASE_PRERELEASE === "true",
-				draft: false,
-				// Ask GitHub to compose the body from the PRs merged since the last
-				// release. Without it the publisher creates the release with an empty
-				// body, and the app's new "what's new" section has nothing to show:
-				// electron-updater reads release notes from the release body, so an
-				// empty body means users get told nothing about what changed.
-				generateReleaseNotes: true,
-			},
-		},
-	],
+	// The BlueAsh update server is published by scripts/stage-update-tree.mjs plus
+	// the (external) publish step in docs/update-server.md. GitHub Releases are an
+	// optional mirror, enabled only by an explicit non-upstream AO_RELEASE_REPO.
+	publishers: githubPublishers(),
 	plugins: [
 		new AutoUnpackNativesPlugin({}),
 		new VitePlugin({

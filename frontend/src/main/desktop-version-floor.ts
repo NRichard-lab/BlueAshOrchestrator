@@ -1,8 +1,12 @@
+import { productText } from "../shared/brand-text";
 import { app, dialog, shell, type BaseWindow, type MessageBoxOptions } from "electron";
 import semver from "semver";
+import { UPDATES_ENABLED } from "../shared/brand";
+import { defaultDownloadUrl, floorUrl, isUrlOnOrigin, readBakedUpdateOrigin } from "./update-origin";
 
-const FLOOR_URL =
-  "https://raw.githubusercontent.com/Untrivial-ai/agent-orchestrator/main/desktop-version-floor.json";
+// The floor is read from the BlueAsh update server, whose origin is baked into
+// the packaged app. With no valid baked origin the check is skipped entirely
+// (fail closed): there is no default floor host and no upstream fallback.
 
 const FETCH_TIMEOUT_MS = 10_000;
 
@@ -11,9 +15,6 @@ type Floor = {
   latest?: string;
   downloadUrl?: string;
 };
-
-const DEFAULT_DOWNLOAD_URL =
-  "https://github.com/Untrivial-ai/agent-orchestrator/releases/latest";
 
 function usableVersion(v: string | null | undefined): string | null {
   const trimmed = v?.trim();
@@ -51,7 +52,7 @@ async function requireUpdate(options: FloorOptions, running: string, minVersion:
     defaultId: 0,
     cancelId: 1,
     title: "Update Required",
-    message: `Orchestrator v${running} is no longer supported.`,
+    message: productText`Orchestrator v${running} is no longer supported.`,
     detail:
       `Version ${minVersion} or later is required. ` +
       "Download the latest release to continue using the app.",
@@ -66,9 +67,12 @@ async function requireUpdate(options: FloorOptions, running: string, minVersion:
 
 export async function checkDesktopVersionFloor(options: FloorOptions = {}): Promise<void> {
   if (!app.isPackaged) return;
+  if (!UPDATES_ENABLED) return;
+  const origin = readBakedUpdateOrigin();
+  if (!origin) return;
   let floor: Floor;
   try {
-    const response = await fetch(FLOOR_URL, {
+    const response = await fetch(floorUrl(origin), {
       cache: "no-store",
       headers: {
         "User-Agent": `ao-desktop/${app.getVersion()}`,
@@ -83,8 +87,9 @@ export async function checkDesktopVersionFloor(options: FloorOptions = {}): Prom
   }
 
   const running = app.getVersion();
-  const rawUrl = floor.downloadUrl || DEFAULT_DOWNLOAD_URL;
-  const downloadUrl = rawUrl.startsWith("https://github.com/") ? rawUrl : DEFAULT_DOWNLOAD_URL;
+  // A downloadUrl is only honoured on the update origin; anything else (including
+  // any upstream or third-party host) is replaced by the origin's download page.
+  const downloadUrl = isUrlOnOrigin(floor.downloadUrl, origin) ? floor.downloadUrl : defaultDownloadUrl(origin);
   const minVersion = usableVersion(floor.min);
   const latestVersion = usableVersion(floor.latest);
 
@@ -100,7 +105,7 @@ export async function checkDesktopVersionFloor(options: FloorOptions = {}): Prom
       defaultId: 0,
       cancelId: 1,
       title: "Update Available",
-      message: "A newer version of Orchestrator is available.",
+      message: productText("A newer version of Orchestrator is available."),
       detail:
         `You are on v${running}. Version ${latestVersion} is recommended. ` +
         "You can update now or continue using the current version.",

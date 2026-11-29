@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
@@ -39,6 +40,8 @@ var (
 	ErrInstallOwner = errors.New("systeminstall: installation owner not confirmed")
 	// ErrUpdateVersion rejects an invalid caller-supplied verification target.
 	ErrUpdateVersion = errors.New("systeminstall: invalid expected update version")
+	// ErrUpdatesDisabled is returned when this build has update mechanisms compiled out (brand.UpdatesEnabled=false).
+	ErrUpdatesDisabled = errors.New("systeminstall: harness updates are disabled in this build")
 )
 
 // Target is one of the fixed install targets AO knows how to install.
@@ -566,7 +569,7 @@ func NewWithDeps(executables ports.ExecutableFinder, commands ports.CommandRunne
 		verifier:                   deps.Verifier,
 		sessions:                   deps.Sessions,
 		reviewers:                  deps.Reviewers,
-		updateChecksDisabled:       deps.DisableUpdateChecks,
+		updateChecksDisabled:       deps.DisableUpdateChecks || !brand.UpdatesAllowed(),
 		updateWhileRunningDisabled: deps.DisableUpdateWhileRunning,
 		updateWhenIdle:             deps.UpdateWhenIdle,
 		managedRoot:                deps.ManagedRoot,
@@ -783,6 +786,9 @@ func (s *Service) StartAgentOperation(ctx context.Context, target Target, method
 	}
 	if !operation.valid() {
 		return Job{}, fmt.Errorf("%w: unknown install operation %q", ErrInstallMethod, operation)
+	}
+	if operation == AgentOperationUpdate && !brand.UpdatesAllowed() {
+		return Job{}, ErrUpdatesDisabled
 	}
 	if expected != "" {
 		if _, ok := parseUpdateVersion(expected); !ok || operation != AgentOperationUpdate {
@@ -1857,7 +1863,7 @@ func (s *Service) planTmux() Plan {
 	case "windows":
 		return Plan{
 			Target: TargetTmux, Unsupported: true,
-			Reason: "tmux is not required on Windows; Orchestrator uses the built-in ConPTY terminal runtime instead.",
+			Reason: brand.Text("tmux is not required on Windows; Orchestrator uses the built-in ConPTY terminal runtime instead."),
 		}
 	case "darwin":
 		return s.planBrew(TargetTmux, "tmux")
@@ -2038,7 +2044,7 @@ func (p requestPlanner) planNPM(target Target, pkg string) Plan {
 			if privatePrefix != "" {
 				plan.Reason = fmt.Sprintf("OpenCode 2's private npm prefix %s is not writable by the current user.", prefix)
 			} else {
-				plan.Reason = fmt.Sprintf("npm's global prefix %s is not writable by the current user. Configure a user-owned prefix; Orchestrator will not use sudo.", prefix)
+				plan.Reason = fmt.Sprintf(brand.Text("npm's global prefix %s is not writable by the current user. Configure a user-owned prefix; Orchestrator will not use sudo."), prefix)
 			}
 			return plan
 		}
@@ -2106,7 +2112,7 @@ func (s *Service) planOpencode() Plan {
 	}
 	return Plan{
 		Target: TargetOpencode, Unsupported: true, Method: "manual",
-		Reason: "Orchestrator does not automatically execute opencode's mutable remote installer script.",
+		Reason: brand.Text("Orchestrator does not automatically execute opencode's mutable remote installer script."),
 	}
 }
 
@@ -2159,7 +2165,7 @@ func (p requestPlanner) planHomebrew(target Target, pkg string, cask bool) Plan 
 			return Plan{Target: target, Unsupported: true, Method: "homebrew", Reason: "Homebrew's installation prefix could not be resolved."}
 		}
 		if !homebrew.PrefixWritable {
-			return Plan{Target: target, Unsupported: true, Method: "homebrew", Reason: fmt.Sprintf("Homebrew's prefix %s is not writable by the current user. Repair Homebrew ownership; Orchestrator will not use sudo.", prefix)}
+			return Plan{Target: target, Unsupported: true, Method: "homebrew", Reason: fmt.Sprintf(brand.Text("Homebrew's prefix %s is not writable by the current user. Repair Homebrew ownership; Orchestrator will not use sudo."), prefix)}
 		}
 		if cask {
 			installed = homebrewPackageInstalled(homebrew.Casks, pkg)
@@ -2232,7 +2238,7 @@ func (s *Service) planLinuxPackage(target Target, pkgFor func(mgr string) string
 		argv := linuxInstallArgv(mgr, pkgFor(mgr))
 		return Plan{
 			Target: target, Command: argv, Manager: mgr, NeedsRoot: true, Unsupported: true,
-			Reason: "Orchestrator cannot ask for your administrator password. Run the command below in a terminal.",
+			Reason: brand.Text("Orchestrator cannot ask for your administrator password. Run the command below in a terminal."),
 		}
 	}
 	return Plan{

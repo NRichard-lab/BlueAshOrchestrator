@@ -17,11 +17,13 @@
 // Electron main process owns the real fs reads, process signals, fetch, and
 // path identity check.
 
+import { productText } from "./brand-text";
 import type { DaemonStatus } from "./daemon-status";
 import { parseRunFile } from "./daemon-discovery";
+import { BRAND } from "./brand";
 
 // The daemon's default bind port (backend/internal/config). AO_PORT overrides it.
-export const DEFAULT_DAEMON_PORT = 3001;
+export const DEFAULT_DAEMON_PORT = BRAND.defaultPort;
 // The `service` field every genuine AO daemon stamps on its health payloads.
 export const DAEMON_SERVICE_NAME = "agent-orchestrator-daemon";
 
@@ -155,7 +157,7 @@ async function readinessStatus(
 			pid,
 			executablePath: health.executablePath,
 			workingDirectory: health.workingDirectory,
-			message: "An Orchestrator daemon is already running, but it is not ready yet.",
+			message: productText("An Orchestrator daemon is already running, but it is not ready yet."),
 			code: "not_ready",
 		};
 	}

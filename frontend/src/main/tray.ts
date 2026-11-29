@@ -1,3 +1,4 @@
+import { productText } from "../shared/brand-text";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from "electron";
@@ -5,6 +6,7 @@ import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from "e
 // (1.3 MB) into main.js. Regenerate with `node scripts/sync-tray-catalog.mjs`.
 import { trayCatalogs, type TrayMessageKey } from "./tray-catalog.generated";
 import type { AppLocale } from "../shared/ui-locale";
+import { brandCatalog } from "../shared/brand-text";
 
 type MessageKey = TrayMessageKey;
 type PluralMessageKey = TrayMessageKey extends infer Key extends string
@@ -14,7 +16,7 @@ type PluralMessageKey = TrayMessageKey extends infer Key extends string
 	: never;
 
 function catalogFor(locale: AppLocale): Record<TrayMessageKey, string> & Partial<Record<string, string>> {
-	return trayCatalogs[locale] ?? trayCatalogs.en;
+	return brandCatalog(trayCatalogs[locale] ?? trayCatalogs.en, locale);
 }
 import type { TrayAttentionState, TrayAttentionZone, TrayOpenSessionTarget, TraySessionEntry } from "../shared/tray";
 
@@ -92,7 +94,7 @@ export function createTrayController(options: TrayControllerOptions): TrayContro
 		tray.setImage(lastAwake ? awakeIcon : icon);
 		tray.setTitle([lastAwake && awake === null ? "?" : "", count > 0 ? String(count) : ""].filter(Boolean).join(" "));
 		const awakeLabel = awake === true ? t("tray.awakeActive") : awake === null && lastAwake ? t("tray.awakeUnknown") : "";
-		tray.setToolTip([count > 0 ? tPlural("tray.attentionTooltip", count) : "Orchestrator", awakeLabel].filter(Boolean).join(" — "));
+		tray.setToolTip([count > 0 ? tPlural("tray.attentionTooltip", count) : productText("Orchestrator"), awakeLabel].filter(Boolean).join(" — "));
 
 		const items: MenuItemConstructorOptions[] = [];
 		if (awakeLabel) {

@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // EnvComputerUse is set to "1" on a chat session's `ao mcp` server when the
@@ -281,7 +283,7 @@ func (c Config) Addr() string {
 func Load() (Config, error) {
 	cfg := Config{
 		Host:            LoopbackHost,
-		Port:            DefaultPort,
+		Port:            brand.DefaultPort(DefaultPort),
 		RequestTimeout:  DefaultRequestTimeout,
 		ShutdownTimeout: DefaultShutdownTimeout,
 		Agent:           DefaultAgent,
@@ -292,7 +294,7 @@ func Load() (Config, error) {
 		},
 		CloudOffering:          true,
 		LocalOffering:          true,
-		HarnessUpdateChecks:    true,
+		HarnessUpdateChecks:    brand.UpdatesAllowed(),
 		HarnessUpdateInterval:  DefaultHarnessUpdateInterval,
 		UpdateWhileRunning:     true,
 		VersionRefresh:         true,
@@ -375,6 +377,10 @@ func Load() (Config, error) {
 			return Config{}, err
 		}
 		cfg.HarnessUpdateChecks = v
+	}
+	if !brand.UpdatesAllowed() {
+		// Compile-time brand switch: AO_HARNESS_UPDATE_CHECKS=on must not re-enable remote version lookups.
+		cfg.HarnessUpdateChecks = false
 	}
 	if raw, present := os.LookupEnv("AO_UPDATE_WHILE_RUNNING"); present && strings.TrimSpace(raw) != "" {
 		v, err := parseToggleEnv("AO_UPDATE_WHILE_RUNNING", raw)
@@ -466,6 +472,12 @@ func Load() (Config, error) {
 	}
 	if raw := os.Getenv("AO_SENTRY_DSN"); raw != "" {
 		cfg.Telemetry.SentryDSN = strings.TrimSpace(raw)
+	}
+	if !brand.RemoteTelemetryAllowed() {
+		// Compile-time brand switch: no environment value can turn a remote exporter or crash reporting on.
+		cfg.Telemetry.Remote = TelemetryRemoteOff
+		cfg.Telemetry.PostHogKey = ""
+		cfg.Telemetry.SentryDSN = ""
 	}
 	if raw := os.Getenv("AO_TELEMETRY_RETENTION"); raw != "" {
 		d, err := time.ParseDuration(raw)
@@ -748,7 +760,7 @@ func defaultStateDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve state dir: %w", err)
 	}
-	return filepath.Join(homeDir, ".ao"), nil
+	return filepath.Join(homeDir, brand.StateDirName), nil
 }
 
 // absOverride resolves an explicit AO_DATA_DIR/AO_RUN_FILE override to an

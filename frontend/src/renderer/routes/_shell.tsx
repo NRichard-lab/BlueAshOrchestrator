@@ -1,3 +1,4 @@
+import { productText } from "../../shared/brand-text";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useWindowZoomFactor } from "../hooks/useWindowZoomFactor";
 import { useAutoSpawnPauseNotice } from "../hooks/useAutoSpawnPauseNotice";
@@ -90,6 +91,7 @@ import { useCloudAccountSwitchReset } from "../hooks/useCloudAccountSwitchReset"
 import { openRemoteOrchestrator } from "../lib/remote-orchestrator";
 import { projectNavigateTarget, sessionNavigateTarget } from "../lib/navigate-to-session";
 import { sessionUiKey } from "../lib/hosts";
+import { UPDATES_ENABLED } from "../../shared/brand";
 import { pageHasTopbar } from "../lib/shell-topbar";
 import { forgetRemoteHost, syncRemoteCache } from "../lib/remote-chat-cache";
 import { watchRemoteUnpins } from "../lib/remote-session-unpins";
@@ -1052,7 +1054,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			setProjectProvisioning(projectId, false, hostId);
 			const message = cause instanceof Error ? cause.message : "Try starting it from project settings.";
 			setOrchestratorStartupError(projectId, `Project added, but orchestrator did not start: ${message}`, hostId);
-			showGlobalToast("Orchestrator did not start", message, "error");
+			showGlobalToast(productText("Orchestrator did not start"), message, "error");
 		});
 	}, [navigate, queryClient, remoteHosts, setOrchestratorStartupError, setProjectProvisioning, showGlobalToast]);
 	const initializeRemoteProject = useCallback(async (hostId: string, path: string) => {
@@ -1586,7 +1588,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			<AppBrowserLinkContext.Provider value={canOpenBrowserLink ? openBrowserLink : undefined}>
 			<SessionTopbarProvider>
 				<NotificationRuntime />
-				<HarnessUpdateNotice enabled={daemonStatus.state === "ready" && !firstRunPromptActive} />
+				{UPDATES_ENABLED && <HarnessUpdateNotice enabled={daemonStatus.state === "ready" && !firstRunPromptActive} />}
 				<TrayRuntime />
 				<SharedWithYouNotifier />
 				{isDragActive ? (
@@ -1608,7 +1610,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				<NewTaskNavigator />
 				<ArchiveModalHost />
 				<GlobalToast />
-				<RestartToUpdateDialog />
+				{UPDATES_ENABLED && <RestartToUpdateDialog />}
 				<SessionImportDialog />
 				{quitConfirmDialog}
 				<KeyboardShortcutsDialog

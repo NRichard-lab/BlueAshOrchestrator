@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apispec"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/systeminstall"
@@ -183,6 +184,9 @@ func writeAgentInstallError(w http.ResponseWriter, r *http.Request, err error) b
 		return true
 	}
 	switch {
+	case errors.Is(err, systeminstall.ErrUpdatesDisabled):
+		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "UPDATES_DISABLED", "harness updates are disabled in this build", nil)
+		return true
 	case errors.Is(err, systeminstall.ErrUpdateVersion):
 		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "INVALID_UPDATE_VERSION", "expectedVersion is only accepted for updates and must be a version newer than the installed one", nil)
 		return true
@@ -190,7 +194,7 @@ func writeAgentInstallError(w http.ResponseWriter, r *http.Request, err error) b
 		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "INSTALL_METHOD_UNAVAILABLE", "the selected install method is unavailable", nil)
 		return true
 	case errors.Is(err, systeminstall.ErrInstallOwner):
-		envelope.WriteAPIError(w, r, http.StatusConflict, "conflict", "INSTALL_OWNER_UNCONFIRMED", "Orchestrator could not confirm this method installed the harness it runs; update it with the tool that installed it", nil)
+		envelope.WriteAPIError(w, r, http.StatusConflict, "conflict", "INSTALL_OWNER_UNCONFIRMED", brand.Text("Orchestrator could not confirm this method installed the harness it runs; update it with the tool that installed it"), nil)
 		return true
 	case errors.Is(err, systeminstall.ErrHarnessActive):
 		envelope.WriteAPIError(w, r, http.StatusConflict, "conflict", "HARNESS_ACTIVE", "end active sessions for this harness before changing its installation", nil)

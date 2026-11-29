@@ -2,7 +2,8 @@
 name: Desktop build artifacts
 
 # Dispatchable unsigned desktop build for an external release conductor.
-# Builds the Electron app for all four platforms at a pinned ref with a
+# Builds the Electron app for the selected platforms (the first BlueAsh release
+# is Windows x64 only; see the `platforms` input) at a pinned ref with a
 # caller-supplied version, uploads each installer as a short-lived run
 # artifact, and emits a digests.json artifact (a flat JSON object mapping
 # each artifact filename to its sha256 hex string) that the conductor reads
@@ -22,6 +23,11 @@ on:
         description: "Version string to stamp into the app"
         type: string
         required: true
+      platforms:
+        description: 'Platforms to build: empty = win32-x64 (first release is Windows only), "all", or a comma list such as "win32-x64,linux-x64"'
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -34,29 +40,32 @@ env:
   VITE_AO_TEAMS: ${{ vars.VITE_AO_TEAMS }}
 
 jobs:
+  # Decides which platforms build. Every platform stays defined in
+  # frontend/scripts/select-release-platforms.mjs; the default is Windows only
+  # because macOS and Linux desktop testing is deferred for the first release.
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: frontend/scripts/select-release-platforms.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: pick
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: node frontend/scripts/select-release-platforms.mjs "$PLATFORMS"
+
   build:
+    needs: select
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # `artifact` is the pinned upload-artifact name the downstream release
-          # conductor consumes; the contained filenames keep the existing stable
-          # alias names so the cask/updater/landing stay compatible. Do not
-          # rename either without updating the conductor.
-          - os: macos-latest
-            platform: darwin-arm64
-            artifact: mac-arm64
-          - os: macos-15-intel
-            platform: darwin-x64
-            artifact: mac-x64
-          - os: windows-latest
-            platform: win32-x64
-            artifact: win
-          # Linux tmux links glibc dynamically (#4616). Build on the oldest
-          # supported glibc baseline so the bundle also runs on Ubuntu 22.04.
-          - os: ubuntu-22.04
-            platform: linux-x64
-            artifact: linux
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -109,37 +118,40 @@ jobs:
         run: |
           command -v clang++-15
           echo "CXX=clang++-15" >> "$GITHUB_ENV"
+      - name: Require the BlueAshAI profile to keep updates, telemetry and price sync off
+        # BlueAshAI is built with every inherited update mechanism compiled out
+        # (frontend/src/shared/brands.json: updatesEnabled, remoteTelemetryEnabled,
+        # pricingCatalogSyncEnabled all false). There is therefore NO update origin
+        # to configure: AO_UPDATE_ORIGIN is deliberately not passed to the build, and
+        # forge.config.ts / makers/update-feed.ts refuse it for this profile.
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/verify-update-origin.mjs brand src/shared/brands.json blueashai
       - name: Build (unsigned, no publish)
         shell: bash
         env:
-          # Bake the update feed's owner/repo from the repo this build runs in.
-          # Without this, forge.config.ts falls back to DEFAULT_RELEASE_REPO,
-          # which went stale across the AgentWrapper -> Untrivial-ai transfer and
-          # left every published build pointing its updater at the old owner,
-          # alive only through GitHub's rename redirect (#3523).
-          AO_RELEASE_REPO: ${{ github.repository }}
+          # No update feed is baked in (the profile has updates compiled out), so
+          # AO_UPDATE_ORIGIN and AO_RELEASE_REPO are intentionally unset: the build
+          # refuses either for this profile.
+          # Production product profile (frontend/src/shared/brands.json): BlueAshAI name, state dir,
+          # port, protocol scheme, installer and asset names. Compiled in; also stamps the Go daemon.
+          AO_BRAND: blueashai
           # Marks a published build: Electron main may initialize Sentry, and
           # Vite emits hidden source maps with Sentry debug IDs (vite.sentry.ts).
           # The maps are left out of the package and uploaded below.
           AO_PUBLISHED_BUILD: "1"
         run: npm run make
-      - name: Verify baked update feed repo
-        # app-update.yml is what electron-updater reads at runtime to build the
-        # feed URL; forge's prePackage hook writes it to the working dir and
-        # ships it via extraResource. If the baked owner/repo ever diverges from
-        # the repo publishing the release (org rename, fork misconfig), fail the
-        # build here instead of stranding installed clients on a redirect
-        # GitHub may some day stop honoring (#3523).
+      - name: Verify no update feed and compiled-out updates
+        # app-update.yml must be the deliberately feed-less file, the packaged output
+        # must hold no upstream release/update URL and no update manifest, and the
+        # shipped daemon (ao/ao.exe) must carry the UpdatesEnabled, RemoteTelemetryEnabled
+        # and PricingCatalogSyncEnabled=false stamps.
         shell: bash
         run: |
           set -euo pipefail
-          owner="$(sed -n 's/^owner:[[:space:]]*//p' app-update.yml)"
-          repo="$(sed -n 's/^repo:[[:space:]]*//p' app-update.yml)"
-          echo "baked feed: $owner/$repo (expected $GITHUB_REPOSITORY)"
-          if [ "$owner/$repo" != "$GITHUB_REPOSITORY" ]; then
-            echo "::error::app-update.yml bakes $owner/$repo but this build publishes from $GITHUB_REPOSITORY" >&2
-            exit 1
-          fi
+          node scripts/verify-update-origin.mjs yml app-update.yml --no-feed
+          node scripts/verify-update-origin.mjs app out --no-feed --require-updates-off
       - name: Collect artifact and compute digest
         shell: bash
         env:
@@ -155,7 +167,7 @@ jobs:
             win32-x64)
               # NSIS (electron-builder) output: out/make/<productName> Setup <version>.exe
               src="$(find out/make -maxdepth 1 -name '*Setup*.exe' | head -n1)"
-              name="agent-orchestrator-win32-x64.exe"
+              name="BlueAshAI-win32-x64.exe"
               ;;
             linux-x64)
               # AppImage (electron-builder) output: out/make/<productName>-<version>.AppImage
@@ -234,7 +246,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: frontend/dist-artifact/agent-orchestrator-${{ matrix.platform }}.*
+          path: frontend/dist-artifact/*-${{ matrix.platform }}.*
           retention-days: 1
           if-no-files-found: error
       # The conductor uploads these to the ao-electron Sentry project with

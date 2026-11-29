@@ -21,6 +21,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/agentbase"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/binaryutil"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/hookutil"
+	"github.com/aoagents/agent-orchestrator/backend/internal/harnessupdate"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/termtheme"
 	"github.com/aoagents/agent-orchestrator/backend/pkg/agentruntime"
@@ -102,13 +103,14 @@ func (p *Plugin) GetLaunchCommand(ctx context.Context, cfg ports.LaunchConfig) (
 		return nil, err
 	}
 
-	return agentruntime.BuildLaunchCommand(agentruntime.LaunchConfig{
+	cmd, err = agentruntime.BuildLaunchCommand(agentruntime.LaunchConfig{
 		Harness:    agentruntime.HarnessCursor,
 		Binary:     binary,
 		Model:      cfg.Config.Model,
 		Prompt:     cfg.Prompt,
 		Permission: agentruntime.PermissionPolicy(cfg.Permissions),
 	})
+	return harnessupdate.WithCursorFlag(cmd), err
 }
 
 // GetRestoreCommand rebuilds the argv that continues an existing Cursor CLI
@@ -135,7 +137,7 @@ func (p *Plugin) GetRestoreCommand(ctx context.Context, cfg ports.RestoreConfig)
 		return nil, false, err
 	}
 
-	return agentruntime.BuildRestoreCommand(agentruntime.RestoreConfig{
+	cmd, ok, err = agentruntime.BuildRestoreCommand(agentruntime.RestoreConfig{
 		Harness:    agentruntime.HarnessCursor,
 		Binary:     binary,
 		SessionID:  cfg.Session.ID,
@@ -143,6 +145,7 @@ func (p *Plugin) GetRestoreCommand(ctx context.Context, cfg ports.RestoreConfig)
 		Model:      cfg.Config.Model,
 		Permission: agentruntime.PermissionPolicy(cfg.Permissions),
 	})
+	return harnessupdate.WithCursorFlag(cmd), ok, err
 }
 
 // SessionInfo surfaces Cursor hook-derived metadata. Metadata is intentionally
