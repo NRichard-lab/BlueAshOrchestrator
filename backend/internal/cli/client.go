@@ -178,6 +178,10 @@ func (c *commandContext) doJSONPathWithHeadersAndTimeout(
 	if info == nil {
 		return daemonUnavailableError{message: brand.Text("Orchestrator daemon is not running — start it with `ao start`"), cause: errDaemonNotRunning}
 	}
+	// Never send this product's commands to another product's daemon.
+	if err := brand.ForeignDaemonError(info.Product, cfg.RunFilePath); err != nil {
+		return err
+	}
 	if !c.deps.ProcessAlive(info.PID) {
 		return daemonUnavailableError{message: fmt.Sprintf(brand.Text("Orchestrator daemon is not running (stale run-file at %s) — start it with `ao start`"), cfg.RunFilePath), cause: errDaemonNotRunning}
 	}

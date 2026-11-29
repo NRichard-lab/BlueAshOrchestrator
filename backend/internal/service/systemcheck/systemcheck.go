@@ -184,7 +184,7 @@ func (s *Service) checkTmux() Requirement {
 			Detail: brand.Text("Not required on Windows — Orchestrator uses the built-in ConPTY terminal runtime instead of tmux."),
 		}
 	}
-	configured := strings.TrimSpace(os.Getenv("AO_TMUX_BINARY"))
+	configured := strings.TrimSpace(os.Getenv(brand.Env("AO_TMUX_BINARY")))
 	resolution, err := tmuxbin.ResolveWith(configured, os.Executable, s.executables.LookPath)
 	if err != nil || resolution.Path == "" {
 		detail := "tmux was not found on PATH; it is required on macOS/Linux to start sessions."
