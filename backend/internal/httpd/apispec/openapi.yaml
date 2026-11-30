@@ -4279,6 +4279,115 @@ paths:
       summary: Fetch link-preview metadata (Open Graph) for an external URL
       tags:
       - link-preview
+  /api/v1/local-providers:
+    get:
+      operationId: listLocalProviders
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalProvidersResponse'
+          description: OK
+      summary: Discover local provider endpoints
+      tags:
+      - local-providers
+    post:
+      operationId: addLocalProvider
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddLocalProviderRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalProviderDTO'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalProviderError'
+          description: Bad Request
+      summary: Add a local provider endpoint
+      tags:
+      - local-providers
+  /api/v1/local-providers/{name}:
+    delete:
+      operationId: deleteLocalProvider
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalProviderError'
+          description: Not Found
+      summary: Remove a local provider endpoint
+      tags:
+      - local-providers
+  /api/v1/local-providers/harness-link:
+    delete:
+      operationId: deleteLocalHarnessLink
+      responses:
+        "204":
+          description: No Content
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalProviderError'
+          description: Internal Server Error
+      summary: Clear the legacy Local harness link
+      tags:
+      - local-providers
+    get:
+      operationId: getLocalHarnessLink
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalHarnessLinkDTO'
+          description: OK
+      summary: Read the legacy Local harness link
+      tags:
+      - local-providers
+    put:
+      operationId: putLocalHarnessLink
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutLocalHarnessLinkRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalHarnessLinkDTO'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalProviderError'
+          description: Bad Request
+      summary: Set the legacy Local harness link
+      tags:
+      - local-providers
   /api/v1/mobile/browser-control:
     post:
       operationId: setMobileBrowserRemoteAccess
@@ -15519,6 +15628,19 @@ components:
       required:
       - activeBranchId
       type: object
+    AddLocalProviderRequest:
+      properties:
+        baseUrl:
+          type: string
+        kind:
+          type: string
+        name:
+          type: string
+      required:
+      - name
+      - baseUrl
+      - kind
+      type: object
     AddPRToStackRequest:
       properties:
         prUrl:
@@ -21574,6 +21696,103 @@ components:
       required:
       - prUrl
       type: object
+    LocalHarnessLinkDTO:
+      properties:
+        endpointName:
+          type: string
+        harness:
+          type: string
+        hasApiKey:
+          type: boolean
+        linked:
+          type: boolean
+        model:
+          type: string
+        openCodeModel:
+          type: string
+        requires:
+          type: string
+      required:
+      - linked
+      - hasApiKey
+      - harness
+      - requires
+      type: object
+    LocalProviderDTO:
+      properties:
+        baseUrl:
+          type: string
+        builtin:
+          type: boolean
+        error:
+          type: string
+        harnessEnv:
+          type: string
+        kind:
+          type: string
+        models:
+          items:
+            type: string
+          type: array
+        name:
+          type: string
+        reachable:
+          type: boolean
+      required:
+      - name
+      - baseUrl
+      - kind
+      - builtin
+      - reachable
+      - harnessEnv
+      type: object
+    LocalProviderError:
+      properties:
+        error:
+          type: string
+      required:
+      - error
+      type: object
+    LocalProviderPresetDTO:
+      properties:
+        baseUrl:
+          type: string
+        kind:
+          type: string
+        name:
+          type: string
+      required:
+      - name
+      - baseUrl
+      - kind
+      type: object
+    LocalProvidersResponse:
+      properties:
+        endpoints:
+          items:
+            $ref: '#/components/schemas/LocalProviderDTO'
+          type: array
+        harnessLink:
+          $ref: '#/components/schemas/LocalHarnessLinkDTO'
+        notes:
+          additionalProperties:
+            type: string
+          type:
+          - object
+          - "null"
+        presets:
+          items:
+            $ref: '#/components/schemas/LocalProviderPresetDTO'
+          type: array
+        probedAt:
+          type: string
+      required:
+      - endpoints
+      - presets
+      - notes
+      - harnessLink
+      - probedAt
+      type: object
     MarkAllNotificationsReadRequest:
       properties:
         ids:
@@ -22599,6 +22818,18 @@ components:
           type: integer
       required:
       - pat
+      type: object
+    PutLocalHarnessLinkRequest:
+      properties:
+        apiKey:
+          type: string
+        endpointName:
+          type: string
+        model:
+          type: string
+      required:
+      - endpointName
+      - model
       type: object
     RecordAgentSignInResponse:
       properties:

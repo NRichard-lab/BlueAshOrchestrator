@@ -4712,3 +4712,59 @@ type ForkSessionResponse struct {
 	SessionID   domain.SessionID `json:"sessionId"`
 	DisplayName string           `json:"displayName"`
 }
+
+type LocalProviderDTO struct {
+	Name      string   `json:"name"`
+	BaseURL   string   `json:"baseUrl"`
+	Kind      string   `json:"kind"`
+	Builtin   bool     `json:"builtin"`
+	Reachable bool     `json:"reachable"`
+	Models    []string `json:"models,omitempty"`
+	Error     string   `json:"error,omitempty"`
+	// HarnessEnv suggests which variable a harness typically reads for this kind.
+	HarnessEnv string `json:"harnessEnv"`
+}
+
+type LocalHarnessLinkDTO struct {
+	Linked        bool   `json:"linked"`
+	EndpointName  string `json:"endpointName,omitempty"`
+	Model         string `json:"model,omitempty"`
+	HasAPIKey     bool   `json:"hasApiKey"`
+	OpenCodeModel string `json:"openCodeModel,omitempty"`
+	Harness       string `json:"harness"`
+	Requires      string `json:"requires"`
+}
+
+type PutLocalHarnessLinkRequest struct {
+	EndpointName string `json:"endpointName"`
+	Model        string `json:"model"`
+	APIKey       string `json:"apiKey,omitempty"`
+}
+
+type AddLocalProviderRequest struct {
+	Name    string `json:"name"`
+	BaseURL string `json:"baseUrl"`
+	Kind    string `json:"kind"`
+}
+
+type LocalProviderPresetDTO struct {
+	Name    string `json:"name"`
+	BaseURL string `json:"baseUrl"`
+	Kind    string `json:"kind"`
+}
+
+type LocalProvidersResponse struct {
+	Endpoints   []LocalProviderDTO       `json:"endpoints"`
+	Presets     []LocalProviderPresetDTO `json:"presets"`
+	Notes       map[string]string        `json:"notes"`
+	HarnessLink LocalHarnessLinkDTO      `json:"harnessLink"`
+	ProbedAt    string                   `json:"probedAt"`
+}
+
+type LocalProviderNameParam struct {
+	Name string `path:"name"`
+}
+
+type LocalProviderError struct {
+	Error string `json:"error"`
+}

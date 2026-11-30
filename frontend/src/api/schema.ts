@@ -1683,6 +1683,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/local-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Discover local provider endpoints */
+        get: operations["listLocalProviders"];
+        put?: never;
+        /** Add a local provider endpoint */
+        post: operations["addLocalProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/local-providers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a local provider endpoint */
+        delete: operations["deleteLocalProvider"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/local-providers/harness-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the legacy Local harness link */
+        get: operations["getLocalHarnessLink"];
+        /** Set the legacy Local harness link */
+        put: operations["putLocalHarnessLink"];
+        post?: never;
+        /** Clear the legacy Local harness link */
+        delete: operations["deleteLocalHarnessLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mobile/browser-control": {
         parameters: {
             query?: never;
@@ -5159,6 +5213,11 @@ export interface components {
         ActivateConversationBranchResponse: {
             activeBranchId: string;
         };
+        AddLocalProviderRequest: {
+            baseUrl: string;
+            kind: string;
+            name: string;
+        };
         AddPRToStackRequest: {
             prUrl: string;
         };
@@ -7451,6 +7510,42 @@ export interface components {
         LoadPRDetailsRequest: {
             prUrl: string;
         };
+        LocalHarnessLinkDTO: {
+            endpointName?: string;
+            harness: string;
+            hasApiKey: boolean;
+            linked: boolean;
+            model?: string;
+            openCodeModel?: string;
+            requires: string;
+        };
+        LocalProviderDTO: {
+            baseUrl: string;
+            builtin: boolean;
+            error?: string;
+            harnessEnv: string;
+            kind: string;
+            models?: string[];
+            name: string;
+            reachable: boolean;
+        };
+        LocalProviderError: {
+            error: string;
+        };
+        LocalProviderPresetDTO: {
+            baseUrl: string;
+            kind: string;
+            name: string;
+        };
+        LocalProvidersResponse: {
+            endpoints: components["schemas"]["LocalProviderDTO"][];
+            harnessLink: components["schemas"]["LocalHarnessLinkDTO"];
+            notes: {
+                [key: string]: string;
+            } | null;
+            presets: components["schemas"]["LocalProviderPresetDTO"][];
+            probedAt: string;
+        };
         MarkAllNotificationsReadRequest: {
             /** @description Acknowledge exactly these notifications. Omit to acknowledge every unread notification; paginating clients should send the ids they actually rendered so later pages stay unread. */
             ids?: string[];
@@ -7855,6 +7950,11 @@ export interface components {
             pat: string;
             refreshToken?: string;
             refreshTokenExpiresIn?: number;
+        };
+        PutLocalHarnessLinkRequest: {
+            apiKey?: string;
+            endpointName: string;
+            model: string;
         };
         RecordAgentSignInResponse: {
             releasedKey?: string;
@@ -15242,6 +15342,168 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLocalProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalProvidersResponse"];
+                };
+            };
+        };
+    };
+    addLocalProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddLocalProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalProviderDTO"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalProviderError"];
+                };
+            };
+        };
+    };
+    deleteLocalProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalProviderError"];
+                };
+            };
+        };
+    };
+    getLocalHarnessLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalHarnessLinkDTO"];
+                };
+            };
+        };
+    };
+    putLocalHarnessLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutLocalHarnessLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalHarnessLinkDTO"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalProviderError"];
+                };
+            };
+        };
+    };
+    deleteLocalHarnessLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalProviderError"];
                 };
             };
         };
