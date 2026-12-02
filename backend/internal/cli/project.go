@@ -127,6 +127,7 @@ type projectConfig struct {
 	OrchestratorRulesFile string               `json:"orchestratorRulesFile,omitempty"`
 	AgentConfig           agentConfig          `json:"agentConfig,omitempty"`
 	Worker                roleOverride         `json:"worker,omitempty"`
+	Workers               []roleOverride       `json:"workers,omitempty"`
 	Orchestrator          roleOverride         `json:"orchestrator,omitempty"`
 	TrackerIntake         trackerIntakeConfig  `json:"trackerIntake,omitempty"`
 	AutoReview            bool                 `json:"autoReview,omitempty"`
