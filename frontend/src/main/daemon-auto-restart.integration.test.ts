@@ -16,12 +16,13 @@ const source = ts.createSourceFile("main.ts", readFileSync(new URL("../main.ts",
 const functions = new Set([
 	"startDaemon", "startDaemonInner", "killDaemon", "readRunFileState", "cancelDaemonAutoRestart",
 	"scheduleDaemonAutoRestart", "daemonAutoRestartMarkerMatches", "stopDaemon", "reportDaemonRestartFailure", "startDaemonForRestart", "restartDaemon",
-	"refreshDaemonStatus", "handleBrowserRuntimeRejection", "handshakeRunFilePath",
+	"refreshDaemonStatus", "handleBrowserRuntimeRejection", "runFilePath", "handshakeRunFilePath",
 ]);
 const controllerSource = source.statements.filter((node) => {
 	if (ts.isFunctionDeclaration(node)) return functions.has(node.name?.text ?? "");
 	if (ts.isVariableStatement(node)) return node.declarationList.declarations.every((declaration) =>
-		ts.isIdentifier(declaration.name) && (/^daemon/.test(declaration.name.text) || declaration.name.text === "forceReplaceAdoptedRequested"));
+		ts.isIdentifier(declaration.name) && (/^daemon/.test(declaration.name.text) ||
+			["forceReplaceAdoptedRequested", "DEV_STATE_SUBDIR"].includes(declaration.name.text)));
 	if (!ts.isExpressionStatement(node) || !ts.isCallExpression(node.expression)) return false;
 	const call = node.expression;
 	const target = call.expression.getText(source);
@@ -39,13 +40,25 @@ function deferred<T>() {
 	return { promise, resolve };
 }
 
-function setup() {
-	let marker: string | Error = JSON.stringify({ pid: 42, port: 3001 });
-	const read = vi.fn(async () => {
+const homeDir = "/owned/home";
+const desktopDataDir = "/owned/install/data";
+const devRunFile = path.posix.join(homeDir, BRAND.stateDirName, "dev", "running.json");
+const keepAliveLog = path.posix.join(homeDir, BRAND.stateDirName, "daemon.log");
+
+function setup({
+	isDev = true,
+	installSource = "default",
+	envRunFile,
+	handshakePath = devRunFile,
+}: { isDev?: boolean; installSource?: string; envRunFile?: string; handshakePath?: string } = {}) {
+	const markers = new Map<string, string | Error>([[handshakePath, JSON.stringify({ pid: 42, port: 3001 })]]);
+	const read = vi.fn(async (filename: string, _encoding: string) => {
+		const marker = markers.get(filename);
+		if (marker === undefined) throw Object.assign(new Error("missing"), { code: "ENOENT" });
 		if (marker instanceof Error) throw marker;
 		return marker;
 	});
-	const unlink = vi.fn(async (): Promise<void> => { marker = Object.assign(new Error("missing"), { code: "ENOENT" }); });
+	const unlink = vi.fn(async (filename: string): Promise<void> => { markers.delete(filename); });
 	const children: Array<EventEmitter & { pid: number; stdout: EventEmitter; stderr: EventEmitter; stdin: { on: () => void; end: () => void }; kill: ReturnType<typeof vi.fn>; unref: ReturnType<typeof vi.fn> }> = [];
 	const spawn = vi.fn((_command: string, _args: string[], _options: { env: Record<string, string>; stdio: unknown }) => {
 		const child = Object.assign(new EventEmitter(), {
@@ -57,7 +70,7 @@ function setup() {
 	});
 	const ipc = new Map<string, () => Promise<unknown> | unknown>();
 	const app = new EventEmitter();
-	Object.assign(app, { isPackaged: false, getAppPath: () => "/owned/lab", quit: vi.fn() });
+	Object.assign(app, { isPackaged: !isDev, getAppPath: () => "/owned/lab", quit: vi.fn() });
 	const replace = vi.fn(async () => undefined);
 	const inspect = vi.fn(async (): Promise<unknown> => null);
 	const direct = vi.fn(async (): Promise<unknown> => null);
@@ -65,17 +78,20 @@ function setup() {
 	const supervisorDisposed = vi.fn();
 	const establishSupervisorLink = vi.fn();
 	const daemonEnv = vi.fn((keep: boolean) => ({ AO_OWNER: keep ? "persistent" : "app" }));
-	const env: Record<string, string | undefined> = {};
+	const env: Record<string, string | undefined> = { AO_RUN_FILE: envRunFile };
 	const lifecycleLog = vi.fn();
 	const planDaemonSpawnIsolation = vi.fn(async (): Promise<unknown> => ({ kind: "unchanged", reason: "disabled" }));
 	const applyDaemonOomScoreAdj = vi.fn(() => 300);
-	const openSync = vi.fn(() => 73);
+	const openSync = vi.fn((filename: string, flags: string) => {
+		if (filename !== keepAliveLog || flags !== "a") throw new Error(`Unexpected log open: ${filename} (${flags})`);
+		return 73;
+	});
 	const context = vm.createContext({
 		lifecycleLog, planDaemonSpawnIsolation, applyDaemonOomScoreAdj,
 		console, Date, setTimeout, clearTimeout, setInterval, clearInterval, Buffer, path: path.posix, BRAND,
 		openSync, closeSync: vi.fn(),
 		process: { env, platform: "linux", resourcesPath: "/owned/lab", kill: vi.fn() },
-		os: { homedir: () => "/owned/home" }, app, ipcMain: { handle: (name: string, handler: () => unknown) => ipc.set(name, handler) },
+		os: { homedir: () => homeDir }, app, ipcMain: { handle: (name: string, handler: () => unknown) => ipc.set(name, handler) },
 		browserQuitRequested: false, daemonOutput: "", supervisorLink: { dispose: supervisorDisposed }, appRunId: "test-app",
 		browserRuntimeRecoveryDecision, browserRuntimeRecoveryAttempted: false,
 		forceReplaceAdoptedRequested: false, cachedShellEnv: {}, earlyShellEnvProbe: null,
@@ -85,8 +101,7 @@ function setup() {
 		shouldReplaceDaemonForStartup, keepAliveForReplacement, gracefullyReplaceDaemonForBrowser: replace,
 		shouldLinkOnAttach: () => false, establishSupervisorLink, resolveDaemonFromPort: direct,
 		resolvedDaemonPort: () => 3001, readDaemonProbe: async () => null, daemonIdentityError: () => null,
-		isDev: true, installHome: { source: "default" },
-		runFilePath: () => "/owned/running.json", daemonHandshakeRunFile, defaultRunFilePath,
+		isDev, installHome: { source: installSource }, desktopDataDir, daemonHandshakeRunFile, defaultRunFilePath,
 		parseRunFile, readFile: read, rm: unlink,
 		portHolderPidToReplace, readProcessStartMs: async () => null, processAlive: () => false,
 		existsSync: () => true, ensureBundledTmuxStaged: stage, keepDaemonAlive,
@@ -101,7 +116,8 @@ function setup() {
 	vm.runInContext(`${controller}\nfunction setDaemonStatus(status) { daemonStatus = status; }`, context);
 	return {
 		read, unlink, spawn, children, replace, lifecycleLog, planDaemonSpawnIsolation, applyDaemonOomScoreAdj, openSync, inspect, direct, stage, supervisorDisposed, establishSupervisorLink, daemonEnv, env,
-		setMarker(value: string | Error) { marker = value; },
+		setMarker(value: string | Error, filename = handshakePath) { markers.set(filename, value); },
+		stateRunFile: () => vm.runInContext("runFilePath()", context),
 		start: () => ipc.get("daemon:start")!(), stop: () => ipc.get("daemon:stop")!(), restart: () => ipc.get("daemon:restart")!(),
 		status: () => vm.runInContext("daemonStatus", context),
 		refresh: () => ipc.get("daemon:getStatus")!(),
@@ -117,6 +133,48 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("main.ts daemon lifecycle wiring with controlled I/O", () => {
+	const canonicalRunFile = path.posix.join(homeDir, BRAND.stateDirName, "running.json");
+	const installRunFile = path.posix.join(desktopDataDir, "running.json");
+	const overrideRunFile = "/owned/custom/daemon.json";
+
+	it.each([
+		{ name: "development", isDev: true, installSource: "default", statePath: devRunFile, handshakePath: devRunFile },
+		{ name: "packaged marker install", isDev: false, installSource: "marker", statePath: installRunFile, handshakePath: canonicalRunFile },
+		{ name: "packaged marker install with AO_RUN_FILE", isDev: false, installSource: "marker", envRunFile: overrideRunFile, statePath: overrideRunFile, handshakePath: overrideRunFile },
+	])("uses the $name handshake path for readiness and crash recovery", async ({ statePath, ...options }) => {
+		const h = setup(options);
+		const writeReadyMarker = (pid: number, port: number) =>
+			h.setMarker(JSON.stringify({ pid, port, startedAt: new Date().toISOString() }));
+		const expectHandshakeReads = () => {
+			expect(h.read).toHaveBeenCalledWith(options.handshakePath, "utf8");
+			for (const call of h.read.mock.calls) expect(call).toEqual([options.handshakePath, "utf8"]);
+			h.read.mockClear();
+		};
+
+		expect(h.stateRunFile()).toBe(statePath);
+		if (!options.isDev) {
+			// A fresh marker at the install-tied path must never confirm readiness.
+			h.setMarker(JSON.stringify({ pid: 99, port: 3999, startedAt: new Date().toISOString() }), installRunFile);
+		}
+		await h.start();
+		writeReadyMarker(42, 3101);
+		await vi.advanceTimersByTimeAsync(100);
+		expect(h.status()).toEqual({ state: "ready", port: 3101, pid: 42 });
+		expectHandshakeReads();
+
+		h.crash();
+		await vi.advanceTimersByTimeAsync(0);
+		expectHandshakeReads();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(h.spawn).toHaveBeenCalledTimes(2);
+		expectHandshakeReads();
+
+		writeReadyMarker(43, 3102);
+		await vi.advanceTimersByTimeAsync(100);
+		expect(h.status()).toEqual({ state: "ready", port: 3102, pid: 43 });
+		expectHandshakeReads();
+	});
+
 	it("restarts a crashed child through the actual startup path", async () => {
 		const h = setup();
 		await h.start();
@@ -577,6 +635,7 @@ describe("main.ts daemon lifecycle wiring with controlled I/O", () => {
 			expect(options.stdio).toEqual(keep ? ["pipe", 73, 73] : "pipe");
 		}
 		for (const child of h.children) expect(child.unref).toHaveBeenCalledTimes(keep ? 1 : 0);
+		expect(h.openSync.mock.calls).toEqual(keep ? [[keepAliveLog, "a"], [keepAliveLog, "a"]] : []);
 		expect(h.establishSupervisorLink).toHaveBeenCalledTimes(keep ? 0 : 2);
 	});
 });
