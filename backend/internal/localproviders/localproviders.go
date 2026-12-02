@@ -11,9 +11,9 @@
 //     one Ollama has always had.
 //
 // Discovery is read-only and local: it lists what an endpoint says it serves
-// and never sends a prompt. Reaching a model is still the harness's job, which
-// is why an endpoint carries a base URL a harness can be pointed at rather than
-// anything AO would call itself.
+// and never sends a prompt. Every request this package makes goes through
+// metadataRequest, which refuses any route that is not on its list of metadata
+// routes. Reaching a model is the harness's job.
 package localproviders
 
 import (
@@ -21,11 +21,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -47,16 +49,22 @@ var Kinds = []Kind{KindOpenAICompatible, KindOllama}
 type Endpoint struct {
 	// Name identifies the endpoint to the user and in commands. Unique.
 	Name string `json:"name"`
-	// BaseURL is the server's root, without a trailing path ("http://127.0.0.1:8080").
+	// BaseURL is the server's root, without a trailing path ("http://127.0.0.1:1234").
 	BaseURL string `json:"baseUrl"`
 	Kind    Kind   `json:"kind"`
 	// Builtin marks an address AO probes without being told about it. Builtin
 	// endpoints are never written to the store.
 	Builtin bool `json:"-"`
+	// APIKey is the key stored for this endpoint in local-models.json, attached
+	// by All and Lookup and sent as a bearer token. It is never serialized with
+	// the endpoint. Never log this field.
+	APIKey string `json:"-"`
 }
 
 // Result is what one probe found.
 type Result struct {
+	// ModelDigests are optional revision identifiers from the metadata list.
+	ModelDigests map[string]string `json:"-"`
 	Endpoint
 	Reachable bool `json:"reachable"`
 	// Models are the ids the endpoint reported, sorted. Empty from a server that
@@ -67,21 +75,104 @@ type Result struct {
 	Error string `json:"error,omitempty"`
 }
 
-// builtins are the addresses AO probes with no configuration: the defaults
-// Ollama and llama.cpp's server listen on.
-//
-// Loopback only. A local engine usually binds 127.0.0.1, and probing anything
-// else by default would have AO reaching across the network unasked.
-var builtins = []Endpoint{
-	{Name: "ollama", BaseURL: "http://127.0.0.1:11434", Kind: KindOllama, Builtin: true},
-	{Name: "llama.cpp", BaseURL: "http://127.0.0.1:8080", Kind: KindOpenAICompatible, Builtin: true},
+// DefaultOllamaBaseURL is where Ollama listens unless told otherwise.
+const DefaultOllamaBaseURL = "http://127.0.0.1:11434"
+
+// DefaultLlamaCppPort is the loopback port llama.cpp's server listens on unless
+// told otherwise. It is the only place that number is written down: the
+// built-in endpoint, the Settings preset and the tests all derive from it.
+const DefaultLlamaCppPort = 8080
+
+// bionicPresetBaseURL is the address LM Studio's Local Model API usually has.
+// A Settings preset only: it is not probed until the user adds it.
+const bionicPresetBaseURL = "http://127.0.0.1:1234"
+
+// The environment can move the built-in llama.cpp endpoint, for a server that
+// shares the machine with something else on its usual port.
+const (
+	// EnvLlamaCppURL replaces the whole address ("http://127.0.0.1:9090"). It
+	// takes the same form `ao local-provider add` does and wins over
+	// EnvLlamaCppPort.
+	EnvLlamaCppURL = "AO_LLAMACPP_URL"
+	// EnvLlamaCppPort keeps the loopback host and changes only the port.
+	EnvLlamaCppPort = "AO_LLAMACPP_PORT"
+)
+
+// DefaultLlamaCppBaseURL is the llama.cpp address used when the environment
+// names no other.
+func DefaultLlamaCppBaseURL() string {
+	return loopbackURL(DefaultLlamaCppPort)
 }
 
-// Builtin returns the endpoints AO probes without being configured.
+func loopbackURL(port int) string {
+	return "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+}
+
+// LlamaCppBaseURL is the address the built-in llama.cpp endpoint is probed at:
+// EnvLlamaCppURL if set, else loopback on EnvLlamaCppPort if set, else
+// DefaultLlamaCppBaseURL. An override that cannot be used is skipped, so a typo
+// leaves discovery working on the next choice; LlamaCppOverrideProblem says
+// what was wrong with it.
+func LlamaCppBaseURL() string {
+	base, _ := resolveLlamaCppBaseURL(os.Getenv)
+	return base
+}
+
+// LlamaCppOverrideProblem reports an EnvLlamaCppURL or EnvLlamaCppPort value
+// that was set but skipped, or nil when both are unset or usable.
+func LlamaCppOverrideProblem() error {
+	_, err := resolveLlamaCppBaseURL(os.Getenv)
+	return err
+}
+
+// resolveLlamaCppBaseURL always returns a usable address. The error, when
+// there is one, describes every override that was set and skipped.
+func resolveLlamaCppBaseURL(getenv func(string) string) (string, error) {
+	var problems []error
+	if raw := strings.TrimSpace(getenv(EnvLlamaCppURL)); raw != "" {
+		base, err := ValidateBaseURL(raw)
+		if err == nil {
+			return base, nil
+		}
+		problems = append(problems, fmt.Errorf("%s ignored: %w", EnvLlamaCppURL, err))
+	}
+	if raw := strings.TrimSpace(getenv(EnvLlamaCppPort)); raw != "" {
+		port, err := strconv.Atoi(raw)
+		if err == nil && port >= 1 && port <= 65535 {
+			return loopbackURL(port), errors.Join(problems...)
+		}
+		problems = append(problems, fmt.Errorf("%s ignored: %q is not a port between 1 and 65535", EnvLlamaCppPort, raw))
+	}
+	return DefaultLlamaCppBaseURL(), errors.Join(problems...)
+}
+
+// builtinEndpoints are the addresses AO probes with no configuration: the
+// defaults Ollama and llama.cpp's server listen on, the latter movable through
+// the environment (see LlamaCppBaseURL).
+//
+// Loopback unless the user says otherwise. A local engine usually binds
+// 127.0.0.1, and probing anything else by default would have AO reaching across
+// the network unasked; EnvLlamaCppURL naming another host is the user asking.
+func builtinEndpoints() []Endpoint {
+	return []Endpoint{
+		{Name: "ollama", BaseURL: DefaultOllamaBaseURL, Kind: KindOllama, Builtin: true},
+		{Name: "llama.cpp", BaseURL: LlamaCppBaseURL(), Kind: KindOpenAICompatible, Builtin: true},
+	}
+}
+
+// Builtin returns the endpoints AO probes without being configured. The slice
+// is the caller's own.
 func Builtin() []Endpoint {
-	out := make([]Endpoint, len(builtins))
-	copy(out, builtins)
-	return out
+	return builtinEndpoints()
+}
+
+// Presets are the addresses the Settings UI offers to fill its "add endpoint"
+// form with. The first two are the built-ins, at the addresses they are probed
+// at; the rest are common servers that are not probed until added.
+func Presets() []Endpoint {
+	return append(builtinEndpoints(),
+		Endpoint{Name: "bionic", BaseURL: bionicPresetBaseURL, Kind: KindOpenAICompatible},
+	)
 }
 
 // storeName is the file under the data directory holding user-named endpoints.
@@ -97,7 +188,7 @@ func ValidateName(name string) error {
 	if strings.ContainsAny(trimmed, " \t\n/\\") {
 		return fmt.Errorf("endpoint name %q cannot contain spaces or slashes", name)
 	}
-	for _, builtin := range builtins {
+	for _, builtin := range builtinEndpoints() {
 		if strings.EqualFold(trimmed, builtin.Name) {
 			return fmt.Errorf("%q is a built-in endpoint and is probed already", trimmed)
 		}
@@ -224,10 +315,22 @@ func Add(dataDir string, endpoint Endpoint) (Endpoint, error) {
 	endpoint.Name = strings.TrimSpace(endpoint.Name)
 	endpoint.BaseURL, endpoint.Kind, endpoint.Builtin = base, kind, false
 
+	endpoint.APIKey = ""
+
+	moved := false
 	kept := make([]Endpoint, 0, len(Load(dataDir))+1)
 	for _, existing := range Load(dataDir) {
 		if !strings.EqualFold(existing.Name, endpoint.Name) {
 			kept = append(kept, existing)
+			continue
+		}
+		moved = existing.BaseURL != endpoint.BaseURL
+	}
+	if moved {
+		// The stored key was given for the old address. Sending it to a new one
+		// would hand a credential to a server the user never gave it to.
+		if err := dropEndpointKey(dataDir, endpoint.Name); err != nil {
+			return Endpoint{}, err
 		}
 	}
 	kept = append(kept, endpoint)
@@ -255,12 +358,29 @@ func Remove(dataDir, name string) error {
 	if !found {
 		return fmt.Errorf("no local provider named %q", name)
 	}
+	if err := dropEndpointKey(dataDir, trimmed); err != nil {
+		return err
+	}
 	return save(dataDir, kept)
 }
 
 // All returns the endpoints to probe: the built-ins first, then the user's,
-// with a stored endpoint that repeats a built-in URL dropped.
+// with a stored endpoint that repeats a built-in URL dropped. Each carries the
+// key stored for it, if any. A settings file that cannot be read yields no
+// keys rather than no endpoints: discovery of keyless servers still works.
 func All(dataDir string) []Endpoint {
+	out := withoutKeys(dataDir)
+	settings, err := LoadSettings(dataDir)
+	if err != nil {
+		return out
+	}
+	for i := range out {
+		out[i].APIKey = settings.EndpointKey(out[i].Name)
+	}
+	return out
+}
+
+func withoutKeys(dataDir string) []Endpoint {
 	out := Builtin()
 	taken := make(map[string]bool, len(out))
 	for _, endpoint := range out {
@@ -297,12 +417,7 @@ func Probe(ctx context.Context, client *http.Client, endpoint Endpoint) Result {
 	if client == nil {
 		client = &http.Client{Timeout: DefaultTimeout}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.BaseURL+modelsPath(endpoint.Kind), http.NoBody)
-	if err != nil {
-		result.Error = err.Error()
-		return result
-	}
-	response, err := client.Do(request)
+	response, err := metadataRequest(ctx, client, endpoint, modelsPath(endpoint.Kind), nil)
 	if err != nil {
 		result.Error = err.Error()
 		return result
@@ -312,7 +427,7 @@ func Probe(ctx context.Context, client *http.Client, endpoint Endpoint) Result {
 		result.Error = fmt.Sprintf("%s answered %s", modelsPath(endpoint.Kind), response.Status)
 		return result
 	}
-	models, err := parseModels(endpoint.Kind, response.Body)
+	models, digests, err := parseModels(endpoint.Kind, response.Body)
 	if err != nil {
 		// Answering the route with something else is the signal that a URL
 		// points at a server of another shape, so it is reported, not hidden.
@@ -321,6 +436,7 @@ func Probe(ctx context.Context, client *http.Client, endpoint Endpoint) Result {
 	}
 	result.Reachable = true
 	result.Models = models
+	result.ModelDigests = digests
 	return result
 }
 
@@ -339,43 +455,54 @@ func ProbeAll(ctx context.Context, client *http.Client, endpoints []Endpoint) []
 // memory.
 const maxModelListBytes = 4 << 20
 
-func parseModels(kind Kind, body interface{ Read([]byte) (int, error) }) ([]string, error) {
+func parseModels(kind Kind, body interface{ Read([]byte) (int, error) }) ([]string, map[string]string, error) {
 	decoder := json.NewDecoder(&limitedReader{reader: body, left: maxModelListBytes})
 	ids := []string{}
+	var digests map[string]string
+	add := func(id, digest string) {
+		if id == "" {
+			return
+		}
+		ids = append(ids, id)
+		if digest != "" {
+			if digests == nil {
+				digests = map[string]string{}
+			}
+			digests[id] = digest
+		}
+	}
 	if kind == KindOllama {
 		var payload struct {
 			Models []struct {
-				Name  string `json:"name"`
-				Model string `json:"model"`
+				Name   string `json:"name"`
+				Model  string `json:"model"`
+				Digest string `json:"digest"`
 			} `json:"models"`
 		}
 		if err := decoder.Decode(&payload); err != nil {
-			return nil, fmt.Errorf("decode /api/tags: %w", err)
+			return nil, nil, fmt.Errorf("decode /api/tags: %w", err)
 		}
 		for _, model := range payload.Models {
 			// Ollama repeats the tag in both fields; `name` is the one its own
 			// CLI prints.
-			if id := strings.TrimSpace(firstNonEmpty(model.Name, model.Model)); id != "" {
-				ids = append(ids, id)
-			}
+			add(strings.TrimSpace(firstNonEmpty(model.Name, model.Model)), model.Digest)
 		}
 	} else {
 		var payload struct {
 			Data []struct {
-				ID string `json:"id"`
+				ID     string `json:"id"`
+				Digest string `json:"digest"`
 			} `json:"data"`
 		}
 		if err := decoder.Decode(&payload); err != nil {
-			return nil, fmt.Errorf("decode /v1/models: %w", err)
+			return nil, nil, fmt.Errorf("decode /v1/models: %w", err)
 		}
 		for _, model := range payload.Data {
-			if id := strings.TrimSpace(model.ID); id != "" {
-				ids = append(ids, id)
-			}
+			add(strings.TrimSpace(model.ID), model.Digest)
 		}
 	}
 	sort.Strings(ids)
-	return ids, nil
+	return ids, digests, nil
 }
 
 func firstNonEmpty(values ...string) string {

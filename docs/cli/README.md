@@ -184,6 +184,11 @@ creation repeats launch validation and native launch remains authoritative.
 `--skip-agent-check` suppresses only the CLI warnings and early check, never the
 daemon validation.
 
+Use `--agent local-models --mode chat` to start the built-in Local Models
+harness. Set a default with `ao local-provider use <endpoint>/<model>` or select
+a model in Chat. Use `--agent local` for the linked Local (OpenCode) harness.
+See [Local model endpoints](../local-providers.md) for setup and permissions.
+
 Standalone spawns require `--agent` because there is no project configuration
 from which to resolve a default harness.
 

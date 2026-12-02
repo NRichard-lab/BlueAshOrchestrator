@@ -45,7 +45,7 @@ var _ ports.AgentBinaryResolver = (*Plugin)(nil)
 func (p *Plugin) Manifest() adapters.Manifest {
 	return adapters.Manifest{
 		ID:           string(domain.HarnessLocal),
-		Name:         "Local",
+		Name:         "Local (OpenCode)",
 		Description:  "Run coding workers against a linked Ollama, llama.cpp, or OpenAI-compatible endpoint via OpenCode 2.",
 		Version:      "0.0.1",
 		Capabilities: []adapters.Capability{adapters.CapabilityAgent},

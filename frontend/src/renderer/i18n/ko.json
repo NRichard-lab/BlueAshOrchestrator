@@ -1,4 +1,10 @@
 {
+	"settings.localProviders.linkTitle": "Local (OpenCode)",
+	"settings.localProviders.linkSave": "Local (OpenCode) 연결",
+	"settings.localProviders.linkEndpoint": "Local (OpenCode) 엔드포인트",
+	"settings.localProviders.linkModel": "Local (OpenCode) 모델",
+	"settings.localProviders.useForLocal": "Local (OpenCode)에서 사용",
+	"chat.localModelLoading": "{{model}} 로드 중…",
 	"chat.draft.excerptTextLimit": "선택한 텍스트가 24 KiB를 초과합니다. 더 짧은 부분을 선택하세요.",
 	"chat.draft.excerptSourceLimit": "캡처한 원문이 24 KiB를 초과합니다. 더 짧은 부분을 선택하세요.",
 	"chat.draft.excerptMessageLimit": "메시지와 발췌문이 크기 제한을 초과합니다. 메시지를 줄이거나 발췌문을 삭제하세요.",

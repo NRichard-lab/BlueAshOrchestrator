@@ -1,4 +1,10 @@
 {
+	"settings.localProviders.linkTitle": "Local (OpenCode)",
+	"settings.localProviders.linkSave": "关联 Local (OpenCode)",
+	"settings.localProviders.linkEndpoint": "Local (OpenCode) 的端点",
+	"settings.localProviders.linkModel": "Local (OpenCode) 的模型",
+	"settings.localProviders.useForLocal": "用于 Local (OpenCode)",
+	"chat.localModelLoading": "正在加载 {{model}}…",
 	"chat.draft.excerptTextLimit": "所选文本超过 24 KiB。请选择更短的片段。",
 	"chat.draft.excerptSourceLimit": "捕获的原始内容超过 24 KiB。请选择更短的片段。",
 	"chat.draft.excerptMessageLimit": "消息和摘录超过大小限制。请缩短消息或移除摘录。",

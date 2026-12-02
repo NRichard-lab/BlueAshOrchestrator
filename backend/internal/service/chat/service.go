@@ -1415,6 +1415,9 @@ func (s *Service) Send(
 	if err != nil {
 		return domain.ConversationTurn{}, err
 	}
+	if record.Harness == domain.HarnessLocalModels && !msg.AuthoredByUser && normalizeOrigin(msg.Origin) != domain.MessageOriginHuman {
+		return domain.ConversationTurn{}, ports.ErrBackgroundPromptsDisabled
+	}
 	if err := validateFileReferenceContent(msg, string(id)); err != nil {
 		return domain.ConversationTurn{}, err
 	}
@@ -2560,7 +2563,7 @@ func withHandoffNote(systemPrompt, note string) string {
 	if note == "" {
 		return systemPrompt
 	}
-	return strings.TrimSpace(strings.TrimSpace(systemPrompt) + "\n\nAO provider handoff context:\n\n" + note)
+	return strings.TrimSpace(strings.TrimSpace(systemPrompt) + "\n\n" + domain.ProviderHandoffHeading + note)
 }
 
 // branchUnanswered reports a branch whose agent never had a turn, so its

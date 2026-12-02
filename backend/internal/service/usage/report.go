@@ -215,7 +215,7 @@ func costSplits(snapshot *pricing.Snapshot, events []domain.UsageReportEvent) ma
 	type tokens struct{ cached, uncached, output, write, write1h int64 }
 	sums := map[priceKey]*tokens{}
 	for _, event := range events {
-		if event.Costs.EstimatedCostNanos == nil {
+		if event.Costs.EstimatedCostNanos == nil || event.Harness == domain.HarnessLocalModels {
 			continue
 		}
 		key := priceKeyOf(event)
