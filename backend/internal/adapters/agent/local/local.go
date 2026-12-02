@@ -35,8 +35,12 @@ type Plugin struct {
 // New returns the Local adapter.
 func New() *Plugin { return &Plugin{} }
 
+// SupportsTerminalVersionRefresh is false for this Chat-only harness.
+func (*Plugin) SupportsTerminalVersionRefresh() bool { return false }
+
 var _ adapters.Adapter = (*Plugin)(nil)
 var _ ports.Agent = (*Plugin)(nil)
+var _ ports.AgentTerminalVersionRefresher = (*Plugin)(nil)
 var _ ports.AgentAuthChecker = (*Plugin)(nil)
 var _ ports.AgentBinaryResolver = (*Plugin)(nil)
 
@@ -45,7 +49,7 @@ var _ ports.AgentBinaryResolver = (*Plugin)(nil)
 func (p *Plugin) Manifest() adapters.Manifest {
 	return adapters.Manifest{
 		ID:           string(domain.HarnessLocal),
-		Name:         "Local",
+		Name:         "Local (OpenCode)",
 		Description:  "Run coding workers against a linked Ollama, llama.cpp, or OpenAI-compatible endpoint via OpenCode 2.",
 		Version:      "0.0.1",
 		Capabilities: []adapters.Capability{adapters.CapabilityAgent},

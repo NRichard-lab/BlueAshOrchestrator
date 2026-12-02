@@ -2034,6 +2034,17 @@ func (c *Controller) dispatch(
 	claimed bool,
 	followers []string,
 ) (domain.ConversationTurn, error) {
+	if c.harness == domain.HarnessLocalModels && !msg.AuthoredByUser && normalizeOrigin(msg.Origin) != domain.MessageOriginHuman {
+		if len(followers) > 0 {
+			ids := append([]string{turnID}, followers...)
+			if err := c.store.FailQueuedBatch(context.WithoutCancel(ctx), c.conversation.ID, ids, ports.ErrBackgroundPromptsDisabled.Error(), c.now()); err != nil {
+				return domain.ConversationTurn{}, err
+			}
+		} else if err := c.store.SettleTurnByID(context.WithoutCancel(ctx), turnID, domain.TurnStateFailed, ports.ErrBackgroundPromptsDisabled.Error(), c.now()); err != nil {
+			return domain.ConversationTurn{}, err
+		}
+		return domain.ConversationTurn{}, ports.ErrBackgroundPromptsDisabled
+	}
 	// Every dispatch carries the conversation's choices, including one AO makes on
 	// the user's behalf: a queued message draining, or a relay from `ao send`. A
 	// setting that only applied when the user pressed send would silently stop

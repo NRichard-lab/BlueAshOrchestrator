@@ -1134,7 +1134,12 @@ func (s *Store) ListSessionSearchTargets(ctx context.Context) ([]domain.SessionS
 	rows, err := s.searchReader().QueryContext(ctx, `
 SELECT id, COALESCE(project_id, ''), harness, kind, display_name, prompt, latest_user_prompt,
        workspace_path, branch, session_mode, is_terminated, hibernated_at IS NOT NULL, created_at,
-       agent_session_id, native_transcript_path
+       CASE WHEN harness = 'local-models' THEN provider_conversation_id ELSE agent_session_id END,
+       native_transcript_path,
+       CASE WHEN harness = 'local-models' THEN EXISTS (
+           SELECT 1 FROM conversations c
+           WHERE c.current_session_id = sessions.id AND c.latest_sequence > 0
+       ) ELSE 0 END
 FROM sessions
 ORDER BY created_at, id`)
 	if err != nil {
@@ -1150,7 +1155,7 @@ ORDER BY created_at, id`)
 			&target.ID, &target.ProjectID, &harness, &target.Kind, &target.DisplayName,
 			&target.Prompt, &target.LatestPrompt, &target.WorkspacePath, &target.Branch, &mode,
 			&target.IsTerminated, &target.Hibernated, &createdAt,
-			&target.NativeSessionID, &target.NativeTranscriptPath,
+			&target.NativeSessionID, &target.NativeTranscriptPath, &target.HasChatTranscript,
 		); err != nil {
 			return nil, fmt.Errorf("scan session search target: %w", err)
 		}

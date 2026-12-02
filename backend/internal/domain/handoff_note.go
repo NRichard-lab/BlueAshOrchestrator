@@ -8,6 +8,9 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/pkg/handoffnote"
 )
 
+// ProviderHandoffHeading introduces inherited conversation context in a provider prompt.
+const ProviderHandoffHeading = "AO provider handoff context:\n\n"
+
 const (
 	// HandoffNotePrefix opens every handoff note.
 	HandoffNotePrefix = handoffnote.Prefix

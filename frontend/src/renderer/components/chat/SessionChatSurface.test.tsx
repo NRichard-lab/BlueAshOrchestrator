@@ -1613,3 +1613,32 @@ describe("selection side-chat operation ownership", () => {
 		expect(sideMocks.show).not.toHaveBeenCalled();
 	});
 });
+
+it("shows an unloaded Ollama model only before the first turn output", async () => {
+	const target: WorkspaceSession = { ...session, provider: "local-models" };
+	const running: NonNullable<typeof conversationState.snapshot> = {
+		capabilities: [],
+		harness: "local-models", controller: { state: "busy" }, settings: { model: "lab/org/model" },
+		turns: [{ id: "active-turn", state: "running", requestedAt: "2026-07-01T00:00:00Z" }],
+	};
+	conversationState.snapshot = running;
+	getMock.mockImplementation(async (path: string) => ({
+		data: path === "/api/v1/local-providers/{name}/models/{model}"
+			? { kind: "ollama", loaded: false, model: "org/model" }
+			: {},
+	}));
+	const client = new QueryClient();
+	const tree = () => <Wrapper client={client}><SessionChatSurface session={{ ...target }} /></Wrapper>;
+	const view = render(tree());
+	expect(await screen.findByText(/Loading org\/model/)).toBeInTheDocument();
+	expect(getMock).toHaveBeenCalledWith("/api/v1/local-providers/{name}/models/{model}", expect.objectContaining({
+		params: { path: { name: "lab", model: "org/model" } },
+	}));
+	conversationState.snapshot = { ...running, items: [{
+		kind: "message", id: "chunk", turnId: "active-turn", sequence: 1, revision: 1,
+		role: "assistant", origin: "provider", text: "first chunk", streaming: true,
+		createdAt: "2026-07-01T00:00:00Z",
+	}] };
+	view.rerender(tree());
+	expect(screen.queryByText(/Loading org\/model/)).not.toBeInTheDocument();
+});

@@ -185,8 +185,11 @@ type SessionSearchTarget struct {
 	CreatedAt    time.Time
 	// NativeSessionID is the provider's own session id (agent_session_id): the
 	// id a Claude transcript or Codex rollout is named by. The AO session id
-	// names no file. Empty for a Chat session, whose history AO stores itself.
+	// names no file. Local Models uses its Chat provider conversation ID.
 	NativeSessionID string
+	// HasChatTranscript lets the Local Models snapshot fill gaps without
+	// duplicating the daemon's indexed messages.
+	HasChatTranscript bool
 	// NativeTranscriptPath is the transcript path the provider's hooks reported
 	// for the session. It also finds a transcript under an AO-managed account's
 	// own config directory, which the default provider roots do not cover.

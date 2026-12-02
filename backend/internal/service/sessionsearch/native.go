@@ -171,6 +171,9 @@ func (s *Service) planNativeSession(ctx context.Context, target domain.SessionSe
 		return plan
 	}
 	plan.previous = previous
+	if target.Harness == domain.HarnessLocalModels {
+		return s.planLocalModels(ctx, plan)
+	}
 	// Re-globbing a provider's whole tree every sweep for a session with no
 	// transcript is the most expensive thing an idle sweep can do, so a recent
 	// miss is trusted: unless the provider reported something new, a transcript
@@ -310,6 +313,13 @@ func (s *Service) applyNativePlan(ctx context.Context, plan nativePlan) bool {
 		s.markUnsupported(ctx, sourceKey, target)
 		return false
 	case nativeMissing:
+		if plan.reset {
+			if err := s.store.DeleteSessionSearchDocsForSource(ctx, sourceKey); err != nil {
+				s.log.Warn("session search reset failed", "source", sourceKey, "error", err)
+				return false
+			}
+			plan.previous = domain.SessionSearchSource{}
+		}
 		// No transcript on disk is normal for a Chat session or a session whose
 		// workspace is gone. Record that once so later sweeps do not re-glob the
 		// provider's whole tree for a session that has nothing to read, then keep
@@ -329,9 +339,9 @@ func (s *Service) applyNativePlan(ctx context.Context, plan nativePlan) bool {
 	if plan.upToDate {
 		return s.writeTitleDoc(ctx, sourceKey, target)
 	}
-	// A transcript is read forward from its cursor, so its documents only grow:
-	// nothing is deleted here, and unchanged ones (the title) are not rewritten.
-	if _, err := s.writeChanged(ctx, sourceKey, plan.docs, false); err != nil {
+	// JSONL sources grow from their cursor. Local Models rewrites a full snapshot.
+	// Unchanged documents are left in place in both cases.
+	if _, err := s.writeChanged(ctx, sourceKey, plan.docs, target.Harness == domain.HarnessLocalModels); err != nil {
 		s.recordSourceError(ctx, sourceKey, domain.SessionSearchSourceNative, target, err)
 		return false
 	}
@@ -725,7 +735,7 @@ func nativeIdentity(target domain.SessionSearchTarget) string {
 
 // nativeHarnessSupported reports whether AO reads this harness's transcript file.
 func nativeHarnessSupported(harness domain.AgentHarness) bool {
-	return harness == domain.HarnessClaudeCode || harness == domain.HarnessCodex
+	return harness == domain.HarnessClaudeCode || harness == domain.HarnessCodex || harness == domain.HarnessLocalModels
 }
 
 // parseClaudeTranscriptLine decodes a Claude Code JSONL record.

@@ -245,3 +245,27 @@ func TestReportCacheSavingsIgnoreSummedLongContext(t *testing.T) {
 		t.Fatalf("cache savings = %d, want %d at the base row's rates", got, 2*saved)
 	}
 }
+
+func TestLocalModelsUsageDoesNotUseCatalogPricing(t *testing.T) {
+	snapshot := testCatalog(t)
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	store := &reportStoreStub{events: []domain.UsageReportEvent{{
+		CreatedAt: now, Harness: domain.HarnessLocalModels, SessionID: "local",
+		ProviderID: domain.UsageProviderOpenAI, BillingProviderID: "openai", ModelID: "gpt-6.1-sol", ServiceTier: "priority",
+		Tokens: domain.UsageTokenMetrics{CachedInputTokens: int64p(100), UncachedInputTokens: int64p(50), OutputTokens: int64p(10)},
+		Costs:  domain.UsageEventCosts{EstimatedCostNanos: int64p(0)},
+	}}}
+	reader := NewReportReader(store, snapshotStub{snapshot})
+	reader.now = func() time.Time { return now }
+	report, err := reader.Report(context.Background(), 1, 0, "UTC", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Rows) != 1 {
+		t.Fatalf("rows = %+v", report.Rows)
+	}
+	row := report.Rows[0]
+	if row.InputTokens != 50 || row.OutputTokens != 10 || row.CacheReadTokens != 100 || row.CostNanos != 0 || row.CacheSavingsNanos != 0 || row.PremiumNanos != 0 {
+		t.Fatalf("Local Models usage was miscounted or priced: %+v", row)
+	}
+}

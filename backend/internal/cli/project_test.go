@@ -225,7 +225,7 @@ func TestProjectConfigFlagsListsEveryFieldFlag(t *testing.T) {
 // set-config flag manages (effort, preRemove, workersRequestReview).
 const storedProjectConfig = `{"sessionPrefix":"old","env":{"KEEP":"1"},"preRemove":["make clean"],` +
 	`"agentConfig":{"model":"m1","effort":"high"},"worker":{"agent":"codex","agentConfig":{"effort":"medium"}},` +
-	`"reviewers":[{"harness":"claude-code","agentConfig":{"effort":"max"}}],"workersRequestReview":true}`
+	`"workers":[{"agent":"claude-code","agentConfig":{"model":"sonnet","effort":"low"}}],"reviewers":[{"harness":"claude-code","agentConfig":{"effort":"max"}}],"workersRequestReview":true}`
 
 type projectConfigCapture struct {
 	requests []string

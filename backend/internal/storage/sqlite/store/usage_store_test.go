@@ -2544,3 +2544,22 @@ func TestUsageStoreRejectsUnknownHarnessAndKind(t *testing.T) {
 		t.Fatal("InsertUsageSource accepted an unknown source kind")
 	}
 }
+
+func TestListUsageReportEventsIncludesLocalModelsAtZeroCost(t *testing.T) {
+	s := sqlitetest.MustOpen(t)
+	ctx := context.Background()
+	day := time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC)
+	session := seedUsageSession(t, s, domain.HarnessLocalModels)
+	conversation, err := s.CreateConversation(ctx, "local-models-usage", domain.ConversationScopeSession, session.ProjectID, session.ID, day.Add(time.Hour))
+	mustNoError(t, err)
+	mustNoError(t, s.RecordUsage(ctx, conversation.ID, domain.ConversationUsage{InputTokens: 21, OutputTokens: 7, TotalTokens: 28, ContextUsed: 28, ContextWindow: 8192}))
+	events, err := s.ListUsageReportEvents(ctx, day, day.Add(24*time.Hour))
+	mustNoError(t, err)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v, want one local usage observation", events)
+	}
+	event := events[0]
+	if event.Harness != domain.HarnessLocalModels || event.SessionID != session.ID || tokenOrNil(event.Tokens.UncachedInputTokens) != 21 || tokenOrNil(event.Tokens.OutputTokens) != 7 || tokenOrNil(event.Costs.EstimatedCostNanos) != 0 {
+		t.Fatalf("local usage event = %+v", event)
+	}
+}

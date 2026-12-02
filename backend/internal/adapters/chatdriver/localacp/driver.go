@@ -86,6 +86,13 @@ func validateTurnSettings(_ ports.PermissionMode, settings ports.ChatTurnSetting
 	return nil
 }
 
+// PermissionPolicy is the permission mapping both local harnesses use: default
+// asks before edits and commands, accept-edits allows edits, auto and
+// bypass-permissions allow everything. The Local Models binding reuses it.
+func PermissionPolicy(mode ports.PermissionMode, params acpsdk.RequestPermissionRequest) (acpsdk.PermissionOptionId, bool) {
+	return permissionPolicy(mode, params)
+}
+
 func permissionPolicy(mode ports.PermissionMode, params acpsdk.RequestPermissionRequest) (acpsdk.PermissionOptionId, bool) {
 	mode = ports.NormalizePermissionMode(mode)
 	kind := params.ToolCall.Kind
