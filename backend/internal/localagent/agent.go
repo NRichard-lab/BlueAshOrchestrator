@@ -99,15 +99,29 @@ func New(opts Options) *Agent {
 	}
 }
 
+// acpInput keeps the SDK's receive goroutine from dispatching a request until
+// Serve has published the connection that handlers use for updates and approvals.
+type acpInput struct {
+	io.Reader
+	ready <-chan struct{}
+}
+
+func (in acpInput) Read(buffer []byte) (int, error) {
+	<-in.ready
+	return in.Reader.Read(buffer)
+}
+
 // Serve runs the runner over an ACP connection until the client disconnects
 // or ctx ends.
 func Serve(ctx context.Context, in io.Reader, out io.Writer, opts Options) error {
 	agent := New(opts)
-	conn := acp.NewAgentSideConnection(agent, out, in)
+	ready := make(chan struct{})
+	conn := acp.NewAgentSideConnection(agent, out, acpInput{Reader: in, ready: ready})
 	if opts.Log != nil {
 		conn.SetLogger(opts.Log)
 	}
 	agent.conn = conn
+	close(ready)
 	select {
 	case <-conn.Done():
 		return nil
