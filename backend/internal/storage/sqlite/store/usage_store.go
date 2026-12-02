@@ -1350,10 +1350,9 @@ func int64PtrWhen(v int64, ok bool) *int64 {
 }
 
 // ListUsageReportEvents reads every timestamped usage event in [since, until).
-// Cursor has no native usage artifact, so driver-reported conversation totals
-// (one row per Cursor conversation that actually received TotalsKnown) are
-// appended once each. Context-meter-only readings are ignored so AO never
-// invents token totals from a fill percentage.
+// Cursor and Local Models use the latest driver-reported conversation totals
+// when no timestamped usage event exists for the session. A context meter
+// alone does not report token totals.
 func (s *Store) ListUsageReportEvents(ctx context.Context, since, until time.Time) ([]domain.UsageReportEvent, error) {
 	const layout = "2006-01-02 15:04:05"
 	rows, err := s.qr.ListUsageReportEvents(ctx, gen.ListUsageReportEventsParams{
@@ -1401,11 +1400,11 @@ func (s *Store) ListUsageReportEvents(ctx context.Context, since, until time.Tim
 		seenSessions[row.SessionID] = struct{}{}
 		out = append(out, event)
 	}
-	cursorEvents, err := s.listCursorDriverUsageObservations(ctx, since, until)
+	driverEvents, err := s.listDriverUsageObservations(ctx, since, until)
 	if err != nil {
 		return nil, err
 	}
-	for _, event := range cursorEvents {
+	for _, event := range driverEvents {
 		if _, exists := seenSessions[event.SessionID]; exists {
 			continue
 		}
@@ -1414,14 +1413,15 @@ func (s *Store) ListUsageReportEvents(ctx context.Context, since, until time.Tim
 	return out, nil
 }
 
-// listCursorDriverUsageObservations returns one observed-token event per Cursor
-// conversation that recorded TotalsKnown in the window. Costs stay empty: AO
-// does not invent an API-equivalent price for Cursor subscription turns.
-func (s *Store) listCursorDriverUsageObservations(ctx context.Context, since, until time.Time) ([]domain.UsageReportEvent, error) {
+// listDriverUsageObservations returns one observation per conversation with
+// driver-reported totals. Local Models reports zero cost; Cursor subscription
+// costs are unknown.
+func (s *Store) listDriverUsageObservations(ctx context.Context, since, until time.Time) ([]domain.UsageReportEvent, error) {
 	const query = `
 SELECT
     conversations.updated_at,
-    COALESCE(NULLIF(trim(conversations.model), ''), 'cursor'),
+    COALESCE(NULLIF(trim(conversations.model), ''), sessions.harness),
+    sessions.harness,
     conversations.usage_input_tokens,
     conversations.usage_cached_tokens,
     conversations.usage_output_tokens,
@@ -1430,7 +1430,7 @@ SELECT
     CAST(COALESCE(NULLIF(trim(sessions.display_name), ''), NULLIF(trim(sessions.issue_id), ''), sessions.id) AS TEXT)
 FROM conversations
 JOIN sessions ON sessions.id = conversations.current_session_id
-WHERE sessions.harness = 'cursor'
+WHERE sessions.harness IN ('cursor', 'local-models')
   AND conversations.usage_total_tokens IS NOT NULL
   AND conversations.usage_total_tokens > 0
   AND conversations.updated_at IS NOT NULL
@@ -1440,36 +1440,41 @@ WHERE sessions.harness = 'cursor'
 	const layout = "2006-01-02 15:04:05"
 	rows, err := s.readDB.QueryContext(ctx, query, since.UTC().Format(layout), until.UTC().Format(layout))
 	if err != nil {
-		return nil, fmt.Errorf("list cursor driver usage: %w", err)
+		return nil, fmt.Errorf("list driver usage: %w", err)
 	}
 	defer rows.Close()
 	var out []domain.UsageReportEvent
 	for rows.Next() {
 		var (
-			updatedAt                              time.Time
-			modelID                                string
+			updatedAt                               time.Time
+			modelID                                 string
+			harness                                 domain.AgentHarness
 			inputTokens, cachedTokens, outputTokens sql.NullInt64
-			sessionID                              domain.SessionID
-			projectID                              sql.NullString
-			title                                  string
+			sessionID                               domain.SessionID
+			projectID                               sql.NullString
+			title                                   string
 		)
-		if err := rows.Scan(&updatedAt, &modelID, &inputTokens, &cachedTokens, &outputTokens, &sessionID, &projectID, &title); err != nil {
-			return nil, fmt.Errorf("scan cursor driver usage: %w", err)
+		if err := rows.Scan(&updatedAt, &modelID, &harness, &inputTokens, &cachedTokens, &outputTokens, &sessionID, &projectID, &title); err != nil {
+			return nil, fmt.Errorf("scan driver usage: %w", err)
 		}
 		event := domain.UsageReportEvent{
 			CreatedAt:  updatedAt,
-			ProviderID: "cursor",
+			ProviderID: domain.UsageProviderID(harness),
 			ModelID:    modelID,
 			Tokens: domain.UsageTokenMetrics{
-				// Report sums cached + uncached + output; leave Costs empty so
-				// no API-equivalent price is invented for Cursor subscription turns.
 				CachedInputTokens:   nullInt64Ptr(cachedTokens),
 				UncachedInputTokens: nullInt64Ptr(inputTokens),
 				OutputTokens:        nullInt64Ptr(outputTokens),
 			},
-			Harness:      domain.HarnessCursor,
+			Harness:      harness,
 			SessionID:    sessionID,
 			SessionTitle: title,
+		}
+		if harness == domain.HarnessLocalModels {
+			zero := int64(0)
+			event.Costs = domain.UsageEventCosts{
+				InputCostNanos: &zero, CachedInputCostNanos: &zero, OutputCostNanos: &zero, EstimatedCostNanos: &zero,
+			}
 		}
 		if projectID.Valid {
 			event.ProjectID = domain.ProjectID(projectID.String)

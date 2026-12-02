@@ -227,7 +227,7 @@ func (a *Agent) LoadSession(ctx context.Context, params acp.LoadSessionRequest) 
 	return acp.LoadSessionResponse{ConfigOptions: modelOptions(stored.Model)}, nil
 }
 
-func replayUpdates(message storedMessage) []acp.SessionUpdate {
+func replayUpdates(message TranscriptMessage) []acp.SessionUpdate {
 	switch message.Role {
 	case generate.RoleTool:
 		id := acp.ToolCallId(message.ID)
@@ -410,7 +410,7 @@ func (a *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 		return acp.PromptResponse{}, failure("a turn is already running in this session")
 	}
 	current.cancel = cancel
-	history := append([]storedMessage(nil), current.transcript.Messages...)
+	history := append([]TranscriptMessage(nil), current.transcript.Messages...)
 	sessionModel, cwd := current.transcript.Model, current.transcript.Cwd
 	current.mu.Unlock()
 	defer func() {
@@ -466,12 +466,12 @@ func (a *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 		}
 	}
 
-	userMessage := storedMessage{ID: newMessageID(), Role: generate.RoleUser, Content: userText}
+	userMessage := TranscriptMessage{ID: newMessageID(), Role: generate.RoleUser, Content: userText}
 	if params.MessageId != nil && strings.TrimSpace(*params.MessageId) != "" {
 		userMessage.ID = strings.TrimSpace(*params.MessageId)
 	}
-	kept := []storedMessage{userMessage}
-	var reply storedMessage
+	kept := []TranscriptMessage{userMessage}
+	var reply TranscriptMessage
 	var response generate.Response
 	var usage generate.Usage
 	var observation localproviders.Observation
@@ -494,9 +494,9 @@ func (a *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 		if turnCtx.Err() != nil {
 			break
 		}
-		reply = storedMessage{ID: newMessageID(), Role: generate.RoleAssistant}
+		reply = TranscriptMessage{ID: newMessageID(), Role: generate.RoleAssistant}
 		if trimToolResults(request.Messages, where.capabilities.Context.Value, response.Usage) && !trimmed {
-			notice := storedMessage{ID: newMessageID(), Role: generate.RoleAssistant, Content: "Older tool output was trimmed from the model context."}
+			notice := TranscriptMessage{ID: newMessageID(), Role: generate.RoleAssistant, Content: "Older tool output was trimmed from the model context."}
 			send(messageUpdate(notice.ID, notice.Content))
 			kept = append(kept, notice)
 			trimmed = true
@@ -591,7 +591,7 @@ func (a *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 			title = current.transcript.Title
 		}
 		snapshot := current.transcript
-		snapshot.Messages = append([]storedMessage(nil), current.transcript.Messages...)
+		snapshot.Messages = append([]TranscriptMessage(nil), current.transcript.Messages...)
 		current.mu.Unlock()
 		if err := a.store.save(snapshot); err != nil {
 			a.log.Warn("local models transcript not saved", "session", sessionID, "error", err)

@@ -33,8 +33,8 @@ func toolDefinitions() []generate.Tool {
 	return result
 }
 
-func (a *Agent) executeTool(ctx context.Context, sessionID acp.SessionId, cwd string, call generate.ToolCall, send func(acp.SessionUpdate)) storedMessage {
-	result := storedMessage{ID: newMessageID(), Role: generate.RoleTool, ToolID: call.ID, ToolName: call.Name}
+func (a *Agent) executeTool(ctx context.Context, sessionID acp.SessionId, cwd string, call generate.ToolCall, send func(acp.SessionUpdate)) TranscriptMessage {
+	result := TranscriptMessage{ID: newMessageID(), Role: generate.RoleTool, ToolID: call.ID, ToolName: call.Name}
 	id := acp.ToolCallId(result.ID)
 	kind := acp.ToolKindOther
 	title := call.Name

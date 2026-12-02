@@ -1,9 +1,11 @@
 # Local model endpoints
 
-Orchestrator can discover model servers running on this machine, keep the
-address of any others you name, and **link** one endpoint + model to the
-**Local** coding harness so it appears beside Claude and Cursor in project and
-session pickers.
+Orchestrator discovers model servers on this machine and stores other addresses you add.
+
+| Harness | Session type | Setup |
+| --- | --- | --- |
+| **Local Models** (`local-models`) | Chat | Built-in runner. Select any discovered chat model or set a default. |
+| **Local (OpenCode)** (`local`) | Chat or terminal | OpenCode 2 with one linked endpoint and model. |
 
 ```bash
 ao local-provider ls                                   # probe and list
@@ -101,18 +103,76 @@ different base URL or kind.
 LAN and other non-loopback addresses are never probed until you add them. Only
 use addresses on a network you trust.
 
-## Local coding harness
+## Local Models
+
+Pick **Local Models** in the Chat harness picker, then select an endpoint and model.
+The model ID has the form `<endpoint>/<model>`. Names that contain slashes keep them
+after the endpoint prefix. Embedding models appear only in the `models --all` list.
+
+```bash
+ao local-provider models
+ao local-provider models --all
+ao local-provider inspect ollama/qwen3:8b
+ao local-provider use ollama/qwen3:8b
+ao local-provider instructions compact
+ao local-provider status
+```
+
+Use `standard` for the full session instructions, `compact` for the default short
+coding-assistant instructions, or `none` to omit standing instructions.
+
+For an endpoint that needs a bearer key, pipe it to
+`ao local-provider key <endpoint>` on stdin. Clear it with
+`ao local-provider key <endpoint> --clear`. Orchestrator stores the key in
+`local-models.json` under its data directory and sends it on metadata and
+generation requests to that endpoint. Inspect and status output omit the key.
+
+Per-model overrides in `local-models.json` take priority over observations and
+server metadata. For example, use the following entry to limit the context budget
+for this model.
+
+```json
+{
+  "models": {
+    "ollama/qwen3:8b": { "context": 32768 }
+  }
+}
+```
+
+Supported override fields are `context`, `tools`, `thinking`, and `vision`.
+An unloaded Ollama model may report its maximum context, so use a context
+override when that allocation exceeds the memory you want to commit.
+
+A model with tool support can read files, list by glob, search for text, write
+files, and make exact text replacements in the session workspace. Default
+permissions ask before each write or edit. Accept-edits, auto, and bypass
+allow those mutations according to the session permission mode. Shell commands
+are unavailable in every mode because the runner has no workspace-confined
+shell execution. Models without tool support can still chat.
+
+Only a turn you start sends a prompt to a model. Probing, opening or restoring
+a session, and checking capabilities use metadata or stored state. Follow-up
+requests in a tool loop belong to the turn you started. When older tool output
+is trimmed from the model context, Chat reports it. Type `/compact` to ask the
+model for a summary to use in later turns.
+
+**Configured (unverified)** means the endpoint answers and lists a chat model.
+A model with a reported digest becomes **configured (verified)** after it
+completes a user turn for that digest. Pulling a revision with a new digest
+resets verification for the current model. Endpoints without a reported
+digest remain unverified. The report shows the latest reported token totals
+per conversation with zero model cost.
+
+## Local (OpenCode)
 
 Discovery alone does not generate tokens. To use a local endpoint as a **worker**:
 
-1. Install **OpenCode 2** (Local reuses its workspace tools and permission modes;
-   Orchestrator does not ship a second tool runtime).
+1. Install **OpenCode 2**. This harness uses OpenCode workspace tools and permission modes.
 2. In Settings → Local models, choose an endpoint and a discovered (or supported
    manual) model, then **Link Local worker**. An optional API key is stored only
    in `local-harness.json` under the data directory (mode `0600` on Unix) and is
    never returned by the list API or written to logs.
-3. Select **Local** in a project worker picker or new-session picker, the same
-   way you select Claude or Cursor.
+3. Select **Local (OpenCode)** in a project worker picker or new-session picker.
 
 At launch, Orchestrator injects an OpenAI-compatible provider (`ao-local`) into
 OpenCode’s config with the linked `baseURL` and model. Normal coding turns then
@@ -132,14 +192,19 @@ Capabilities, stated honestly:
 ## What discovery does and does not do
 
 Discovery is read-only: it asks an endpoint what it serves and never sends a
-prompt. The only HTTP requests Orchestrator makes during discovery are:
+prompt. Discovery starts by listing models.
 
 | Kind | Probe |
 | --- | --- |
 | `ollama` | `GET <base-url>/api/tags` |
 | `openai-compatible` | `GET <base-url>/v1/models` |
 
-Generation for the Local harness is a separate path: OpenCode (launched by AO)
-calls `/v1/chat/completions` on the linked endpoint. Other harnesses may still
+Capability details are read from metadata routes, including Ollama's
+`/api/show` and `/api/ps`, LM Studio's `/api/v0/models`, and llama.cpp's
+`/props` when available.
+
+During user turns, Local Models uses Ollama's `/api/chat` or an
+OpenAI-compatible `/v1/chat/completions`. Local (OpenCode) calls
+`/v1/chat/completions` on the linked endpoint. Other harnesses may still
 read `OLLAMA_API_BASE` / `OPENAI_BASE_URL` if you copy those from Settings; that
 env-copy path remains available but is not required for Local once linked.
