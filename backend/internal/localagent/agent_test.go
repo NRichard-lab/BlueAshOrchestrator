@@ -22,8 +22,9 @@ import (
 // recordingClient is the client side of ACP in these tests. It keeps every
 // update the runner sends.
 type recordingClient struct {
-	mu      sync.Mutex
-	updates []acp.SessionUpdate
+	mu         sync.Mutex
+	updates    []acp.SessionUpdate
+	permission func(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error)
 }
 
 var _ acp.Client = (*recordingClient)(nil)
@@ -67,7 +68,10 @@ func (c *recordingClient) title() string {
 	return ""
 }
 
-func (*recordingClient) RequestPermission(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+func (c *recordingClient) RequestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	if c.permission != nil {
+		return c.permission(ctx, req)
+	}
 	return acp.RequestPermissionResponse{}, acp.NewMethodNotFound(acp.ClientMethodSessionRequestPermission)
 }
 
@@ -125,6 +129,12 @@ func newFixture(t *testing.T) fixture {
 // connect starts a runner and returns the client side of its connection.
 func connect(t *testing.T, opts localagent.Options) (*acp.ClientSideConnection, *recordingClient) {
 	t.Helper()
+	client := &recordingClient{}
+	return connectWithClient(t, opts, client), client
+}
+
+func connectWithClient(t *testing.T, opts localagent.Options, client *recordingClient) *acp.ClientSideConnection {
+	t.Helper()
 	agentIn, clientOut := io.Pipe()
 	clientIn, agentOut := io.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -133,7 +143,6 @@ func connect(t *testing.T, opts localagent.Options) (*acp.ClientSideConnection, 
 		defer close(done)
 		_ = localagent.Serve(ctx, agentIn, agentOut, opts)
 	}()
-	client := &recordingClient{}
 	conn := acp.NewClientSideConnection(client, clientOut, clientIn)
 	t.Cleanup(func() {
 		cancel()
@@ -144,7 +153,7 @@ func connect(t *testing.T, opts localagent.Options) (*acp.ClientSideConnection, 
 	if _, err := conn.Initialize(context.Background(), acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber}); err != nil {
 		t.Fatalf("initialize: %v", err)
 	}
-	return conn, client
+	return conn
 }
 
 func newSession(t *testing.T, conn *acp.ClientSideConnection) acp.SessionId {

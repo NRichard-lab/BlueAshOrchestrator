@@ -60,7 +60,7 @@ func newLocalProviderModelsCommand() *cobra.Command {
 				endpoints = []localproviders.Endpoint{endpoint}
 			}
 			client := &http.Client{Timeout: localproviders.DefaultTimeout}
-			discoveries := localproviders.DiscoverAll(cmd.Context(), client, endpoints, localProviderSettings(cmd, dataDir))
+			discoveries := localproviders.DiscoverAll(cmd.Context(), client, endpoints, localProviderSettings(cmd, dataDir), dataDir)
 			if asJSON {
 				encoder := json.NewEncoder(cmd.OutOrStdout())
 				encoder.SetIndent("", "  ")
@@ -160,7 +160,7 @@ func newLocalProviderInspectCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			capabilities = localproviders.ApplyOverrides(capabilities, localProviderSettings(cmd, dataDir).Override(capabilities.ID))
+			capabilities = localproviders.ResolveCapabilities(dataDir, endpoint, capabilities, localProviderSettings(cmd, dataDir).Override(capabilities.ID))
 			if asJSON {
 				encoder := json.NewEncoder(cmd.OutOrStdout())
 				encoder.SetIndent("", "  ")
@@ -176,6 +176,11 @@ func newLocalProviderInspectCommand() *cobra.Command {
 			row("Endpoint", fmt.Sprintf("%s (%s, %s)", endpoint.Name, endpoint.BaseURL, endpoint.Kind))
 			if capabilities.Chat {
 				row("Usable for chat", "yes")
+				if capabilities.Verified {
+					row("Readiness", "configured (verified)")
+				} else {
+					row("Readiness", "configured (unverified)")
+				}
 			} else {
 				row("Usable for chat", "no: the server reports it as an embedding model")
 			}
@@ -424,8 +429,15 @@ func newLocalProviderStatusCommand() *cobra.Command {
 			_, _ = fmt.Fprintf(writer, "Default model\t%s\n", defaultModel)
 			_, _ = fmt.Fprintf(writer, "Instructions\t%s\n", status.Instructions)
 			if status.Readiness.State == localproviders.ReadinessConfigured {
-				_, _ = fmt.Fprintf(writer, "Readiness\tconfigured (unverified): %d endpoint(s) answering, %d chat model(s)\n",
+				verification := "unverified"
+				if len(status.Readiness.VerifiedModels) > 0 {
+					verification = "verified"
+				}
+				_, _ = fmt.Fprintf(writer, "Readiness\tconfigured (%s): %d endpoint(s) answering, %d chat model(s)\n", verification,
 					status.Readiness.Reachable, status.Readiness.ChatModels)
+				if len(status.Readiness.VerifiedModels) > 0 {
+					_, _ = fmt.Fprintf(writer, "Verified models\t%s\n", strings.Join(status.Readiness.VerifiedModels, ", "))
+				}
 			} else {
 				_, _ = fmt.Fprintf(writer, "Readiness\tneeds setup: %s\n", status.Readiness.Reason)
 			}

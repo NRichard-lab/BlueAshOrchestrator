@@ -63,6 +63,8 @@ type Endpoint struct {
 
 // Result is what one probe found.
 type Result struct {
+	// ModelDigests are optional revision identifiers from the metadata list.
+	ModelDigests map[string]string `json:"-"`
 	Endpoint
 	Reachable bool `json:"reachable"`
 	// Models are the ids the endpoint reported, sorted. Empty from a server that
@@ -425,7 +427,7 @@ func Probe(ctx context.Context, client *http.Client, endpoint Endpoint) Result {
 		result.Error = fmt.Sprintf("%s answered %s", modelsPath(endpoint.Kind), response.Status)
 		return result
 	}
-	models, err := parseModels(endpoint.Kind, response.Body)
+	models, digests, err := parseModels(endpoint.Kind, response.Body)
 	if err != nil {
 		// Answering the route with something else is the signal that a URL
 		// points at a server of another shape, so it is reported, not hidden.
@@ -434,6 +436,7 @@ func Probe(ctx context.Context, client *http.Client, endpoint Endpoint) Result {
 	}
 	result.Reachable = true
 	result.Models = models
+	result.ModelDigests = digests
 	return result
 }
 
@@ -452,43 +455,54 @@ func ProbeAll(ctx context.Context, client *http.Client, endpoints []Endpoint) []
 // memory.
 const maxModelListBytes = 4 << 20
 
-func parseModels(kind Kind, body interface{ Read([]byte) (int, error) }) ([]string, error) {
+func parseModels(kind Kind, body interface{ Read([]byte) (int, error) }) ([]string, map[string]string, error) {
 	decoder := json.NewDecoder(&limitedReader{reader: body, left: maxModelListBytes})
 	ids := []string{}
+	var digests map[string]string
+	add := func(id, digest string) {
+		if id == "" {
+			return
+		}
+		ids = append(ids, id)
+		if digest != "" {
+			if digests == nil {
+				digests = map[string]string{}
+			}
+			digests[id] = digest
+		}
+	}
 	if kind == KindOllama {
 		var payload struct {
 			Models []struct {
-				Name  string `json:"name"`
-				Model string `json:"model"`
+				Name   string `json:"name"`
+				Model  string `json:"model"`
+				Digest string `json:"digest"`
 			} `json:"models"`
 		}
 		if err := decoder.Decode(&payload); err != nil {
-			return nil, fmt.Errorf("decode /api/tags: %w", err)
+			return nil, nil, fmt.Errorf("decode /api/tags: %w", err)
 		}
 		for _, model := range payload.Models {
 			// Ollama repeats the tag in both fields; `name` is the one its own
 			// CLI prints.
-			if id := strings.TrimSpace(firstNonEmpty(model.Name, model.Model)); id != "" {
-				ids = append(ids, id)
-			}
+			add(strings.TrimSpace(firstNonEmpty(model.Name, model.Model)), model.Digest)
 		}
 	} else {
 		var payload struct {
 			Data []struct {
-				ID string `json:"id"`
+				ID     string `json:"id"`
+				Digest string `json:"digest"`
 			} `json:"data"`
 		}
 		if err := decoder.Decode(&payload); err != nil {
-			return nil, fmt.Errorf("decode /v1/models: %w", err)
+			return nil, nil, fmt.Errorf("decode /v1/models: %w", err)
 		}
 		for _, model := range payload.Data {
-			if id := strings.TrimSpace(model.ID); id != "" {
-				ids = append(ids, id)
-			}
+			add(strings.TrimSpace(model.ID), model.Digest)
 		}
 	}
 	sort.Strings(ids)
-	return ids, nil
+	return ids, digests, nil
 }
 
 func firstNonEmpty(values ...string) string {

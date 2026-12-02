@@ -7596,6 +7596,7 @@ export interface components {
             sizeBytes?: number;
             thinking: components["schemas"]["LocalModelBoolValue"];
             tools: components["schemas"]["LocalModelBoolValue"];
+            verified?: boolean;
             vision: components["schemas"]["LocalModelBoolValue"];
         };
         LocalModelIntValue: {
@@ -7613,6 +7614,7 @@ export interface components {
             reachable: number;
             reason?: string;
             state: string;
+            verifiedModels?: string[];
         };
         LocalModelsSettingsResponse: {
             default?: string;

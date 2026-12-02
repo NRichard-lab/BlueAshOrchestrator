@@ -22010,6 +22010,8 @@ components:
           $ref: '#/components/schemas/LocalModelBoolValue'
         tools:
           $ref: '#/components/schemas/LocalModelBoolValue'
+        verified:
+          type: boolean
         vision:
           $ref: '#/components/schemas/LocalModelBoolValue'
       required:
@@ -22063,6 +22065,10 @@ components:
           type: string
         state:
           type: string
+        verifiedModels:
+          items:
+            type: string
+          type: array
       required:
       - state
       - reachable

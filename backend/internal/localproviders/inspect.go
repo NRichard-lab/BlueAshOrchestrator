@@ -72,8 +72,9 @@ type Capabilities struct {
 	Family        string   `json:"family,omitempty"`
 	ParameterSize string   `json:"parameterSize,omitempty"`
 	Quantization  string   `json:"quantization,omitempty"`
-	// Digest identifies the model's files. A verified state is reset when it
-	// changes.
+	// Verified means a user turn completed for the matching digest.
+	Verified bool `json:"verified,omitempty"`
+	// Digest identifies the model's files.
 	Digest    string `json:"digest,omitempty"`
 	SizeBytes int64  `json:"sizeBytes,omitempty"`
 }
@@ -392,7 +393,8 @@ func jsonInt(value any) int {
 
 // openAIModel is one /v1/models entry with the extra fields some servers add.
 type openAIModel struct {
-	ID string `json:"id"`
+	ID     string `json:"id"`
+	Digest string `json:"digest"`
 	// MaxModelLen is vLLM's maximum context.
 	MaxModelLen int `json:"max_model_len"`
 	// Meta is llama.cpp's description of the loaded model.
@@ -482,6 +484,7 @@ func (in *inspector) inspectOpenAI(model string) Capabilities {
 	capabilities := assumed(in.endpoint, model)
 	if listed, ok := in.openAI[model]; ok {
 		capabilities.MaxContext = max(listed.MaxModelLen, listed.Meta.NCtxTrain)
+		capabilities.Digest = listed.Digest
 	}
 	if studio, ok := in.lmStudio[model]; ok {
 		capabilities.Family, capabilities.Quantization = studio.Arch, studio.Quantization
@@ -548,6 +551,10 @@ type Discovery struct {
 // Discover probes one endpoint and inspects every model it lists, applying the
 // user's overrides. Result.Models keeps only chat-capable models.
 func Discover(ctx context.Context, client *http.Client, endpoint Endpoint, settings Settings) Discovery {
+	return discover(ctx, client, endpoint, settings, "")
+}
+
+func discover(ctx context.Context, client *http.Client, endpoint Endpoint, settings Settings, dataDir string) Discovery {
 	discovery := Discovery{Result: Probe(ctx, client, endpoint)}
 	if !discovery.Reachable || len(discovery.Models) == 0 {
 		return discovery
@@ -559,17 +566,17 @@ func Discover(ctx context.Context, client *http.Client, endpoint Endpoint, setti
 			continue
 		}
 		chat = append(chat, capabilities.Model)
-		discovery.Capabilities = append(discovery.Capabilities, ApplyOverrides(capabilities, settings.Override(capabilities.ID)))
+		discovery.Capabilities = append(discovery.Capabilities, ResolveCapabilities(dataDir, endpoint, capabilities, settings.Override(capabilities.ID)))
 	}
 	discovery.Models = chat
 	return discovery
 }
 
 // DiscoverAll runs Discover over every endpoint, keeping the input order.
-func DiscoverAll(ctx context.Context, client *http.Client, endpoints []Endpoint, settings Settings) []Discovery {
+func DiscoverAll(ctx context.Context, client *http.Client, endpoints []Endpoint, settings Settings, dataDir string) []Discovery {
 	out := make([]Discovery, 0, len(endpoints))
 	for _, endpoint := range endpoints {
-		out = append(out, Discover(ctx, client, endpoint, settings))
+		out = append(out, discover(ctx, client, endpoint, settings, dataDir))
 	}
 	return out
 }
@@ -584,10 +591,15 @@ func CheckReadiness(ctx context.Context, client *http.Client, dataDir string) Re
 		settings = Settings{}
 	}
 	readiness := Readiness{State: ReadinessNeedsSetup}
-	for _, discovery := range DiscoverAll(ctx, client, All(dataDir), settings) {
+	for _, discovery := range DiscoverAll(ctx, client, All(dataDir), settings, dataDir) {
 		if discovery.Reachable {
 			readiness.Reachable++
 			readiness.ChatModels += len(discovery.Models)
+			for _, model := range discovery.Capabilities {
+				if model.Verified {
+					readiness.VerifiedModels = append(readiness.VerifiedModels, model.ID)
+				}
+			}
 		}
 	}
 	switch {

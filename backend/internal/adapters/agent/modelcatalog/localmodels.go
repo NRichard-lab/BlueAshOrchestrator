@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -44,7 +45,7 @@ func discoverLocalModelsCatalog(ctx context.Context, env map[string]string) (por
 	}
 	reachable := 0
 	models := []ports.AgentModelInfo{}
-	for _, discovery := range localproviders.DiscoverAll(ctx, localModelsClient, localproviders.All(dataDir), settings) {
+	for _, discovery := range localproviders.DiscoverAll(ctx, localModelsClient, localproviders.All(dataDir), settings, dataDir) {
 		if !discovery.Reachable {
 			continue
 		}
@@ -56,6 +57,9 @@ func discoverLocalModelsCatalog(ctx context.Context, env map[string]string) (por
 				ContextWindow: int64(capabilities.Context.Value),
 				Inputs:        []string{"text"},
 				IsDefault:     capabilities.ID == settings.Default,
+			}
+			if !capabilities.Tools.Value {
+				info.Label += " (chat only)"
 			}
 			if capabilities.Vision.Value {
 				info.Inputs = append(info.Inputs, "image")
@@ -84,8 +88,7 @@ func discoverLocalModelsCatalog(ctx context.Context, env map[string]string) (por
 }
 
 // localModelsDiscoveryFingerprint covers what the Local Models catalog is
-// built from: the endpoints and settings files, and the model list each
-// endpoint reports now. The catalog is otherwise revalidated once a day, which
+// built from: the endpoints and settings files, and model lists and digest-bound observations. The catalog is otherwise revalidated once a day, which
 // is too slow for "I just started Ollama" or "I just pulled a model", so the
 // lists are part of the fingerprint. Reading them is a metadata request.
 func localModelsDiscoveryFingerprint(ctx context.Context, env map[string]string) string {
@@ -103,6 +106,14 @@ func localModelsDiscoveryFingerprint(ctx context.Context, env map[string]string)
 		_, _ = hash.Write([]byte(result.Name + "\x00" + result.BaseURL + "\x00"))
 		if result.Reachable {
 			_, _ = hash.Write([]byte("up\x00" + strings.Join(result.Models, "\x00")))
+			for _, model := range result.Models {
+				digest := result.ModelDigests[model]
+				if digest == "" {
+					continue
+				}
+				observed := localproviders.ResolveCapabilities(dataDir, result.Endpoint, localproviders.Capabilities{ID: localproviders.ModelID(result.Name, model), Digest: digest}, localproviders.ModelOverride{})
+				_, _ = fmt.Fprintf(hash, "\x00%s\x00%s\x00%t:%s:%d:%s", model, digest, observed.Tools.Value, observed.Tools.Source, observed.Context.Value, observed.Context.Source)
+			}
 		}
 		_, _ = hash.Write([]byte{1})
 	}

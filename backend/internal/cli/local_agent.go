@@ -26,6 +26,7 @@ func newLocalAgentCommand() *cobra.Command {
 // protocol messages only; diagnostics go to stderr.
 func newLocalAgentACPCommand() *cobra.Command {
 	var model, instructionsFile string
+	var disableTools bool
 	cmd := &cobra.Command{
 		Use:   "acp",
 		Short: "Serve the Local Models agent over ACP on stdin and stdout",
@@ -42,10 +43,11 @@ func newLocalAgentACPCommand() *cobra.Command {
 			}
 			log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: slog.LevelWarn}))
 			return localagent.Serve(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), localagent.Options{
-				DataDir: cfg.DataDir, Model: model, InstructionsFile: instructionsFile, Version: Version, Log: log,
+				DataDir: cfg.DataDir, Model: model, InstructionsFile: instructionsFile, Version: Version, Log: log, DisableTools: disableTools,
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&disableTools, "no-tools", false, "Disable workspace tools")
 	cmd.Flags().StringVar(&model, "model", "", "Model the session starts with, as <endpoint>/<model>")
 	cmd.Flags().StringVar(&instructionsFile, "instructions-file", "", "File holding the full standing instructions, used at the standard instructions level")
 	return cmd

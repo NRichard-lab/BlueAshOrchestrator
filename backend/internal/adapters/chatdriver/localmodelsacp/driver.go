@@ -46,6 +46,9 @@ func New(plugin nativeacp.Plugin, log *slog.Logger) ports.ChatDriver {
 // instructions are passed at launch; neither makes the runner contact a model.
 func configure(_ context.Context, cfg acpdriver.LaunchConfig) ([]string, map[string]string, error) {
 	args := []string{"local-agent", "acp"}
+	if cfg.DisableTools || cfg.ReadOnly {
+		args = append(args, "--no-tools")
+	}
 	if model := strings.TrimSpace(cfg.Model); model != "" {
 		args = append(args, "--model", model)
 	}

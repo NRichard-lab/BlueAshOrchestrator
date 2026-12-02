@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,6 +64,7 @@ func (t Turn) ID() string { return t.id }
 
 // Roles a message can have.
 const (
+	RoleTool      = "tool"
 	RoleSystem    = "system"
 	RoleUser      = "user"
 	RoleAssistant = "assistant"
@@ -75,6 +77,9 @@ type Message struct {
 	// Thinking is the model's reasoning for an assistant message. It is kept
 	// for the transcript and never sent back to the model.
 	Thinking string `json:"thinking,omitempty"`
+	Calls    []ToolCall
+	ToolID   string
+	ToolName string
 }
 
 // Request is one model call inside a turn.
@@ -83,6 +88,7 @@ type Request struct {
 	// Model is the name as the endpoint lists it, without the endpoint prefix.
 	Model    string
 	Messages []Message
+	Tools    []Tool
 	// NumCtx is the context size to ask Ollama for. Zero leaves the server's
 	// default. Ignored by OpenAI-compatible servers, which fix it at load.
 	NumCtx int
@@ -93,6 +99,7 @@ type Request struct {
 
 // Delta is a piece of streamed output.
 type Delta struct {
+	Calls    []ToolCall
 	Content  string
 	Thinking string
 }
@@ -142,7 +149,7 @@ func (c *Client) Chat(ctx context.Context, turn Turn, request Request, onDelta f
 		err = c.openAI(ctx, request, stream)
 	}
 	response := Response{
-		Message: Message{Role: RoleAssistant, Content: stream.content.String(), Thinking: stream.thinking.String()},
+		Message: Message{Role: RoleAssistant, Content: stream.content.String(), Thinking: stream.thinking.String(), Calls: stream.calls},
 		Usage:   stream.usage, FirstToken: stream.firstToken, Duration: time.Since(started),
 	}
 	return response, err
@@ -156,10 +163,11 @@ type stream struct {
 	thinking   strings.Builder
 	usage      Usage
 	firstToken time.Duration
+	calls      []ToolCall
 }
 
 func (s *stream) emit(delta Delta) {
-	if delta.Content == "" && delta.Thinking == "" {
+	if delta.Content == "" && delta.Thinking == "" && len(delta.Calls) == 0 {
 		return
 	}
 	if s.firstToken == 0 {
@@ -265,15 +273,67 @@ func lines(body io.Reader, each func([]byte) error) error {
 
 // --- Ollama: POST /api/chat ------------------------------------------------
 
-type wireMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+// Tool describes a function the model can call.
+type Tool struct {
+	Type     string   `json:"type"`
+	Function Function `json:"function"`
 }
 
-func wireMessages(messages []Message) []wireMessage {
-	out := make([]wireMessage, 0, len(messages))
+// Function is the name, description and argument schema of a tool.
+type Function struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
+}
+
+// ToolCall keeps arguments as text so malformed arguments reach the tool
+// validator and can be reported to the model.
+type ToolCall struct {
+	ID        string
+	Name      string
+	Arguments string
+}
+
+type wireCall struct {
+	Index    int    `json:"index,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Type     string `json:"type,omitempty"`
+	Function struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	} `json:"function"`
+}
+
+func wireMessages(messages []Message, ollama bool) []map[string]any {
+	out := make([]map[string]any, 0, len(messages))
 	for _, message := range messages {
-		out = append(out, wireMessage{Role: message.Role, Content: message.Content})
+		wire := map[string]any{"role": message.Role, "content": message.Content}
+		if message.Role == RoleTool {
+			if ollama {
+				wire["tool_name"] = message.ToolName
+			} else {
+				wire["tool_call_id"] = message.ToolID
+			}
+		}
+		calls := make([]wireCall, 0, len(message.Calls))
+		for _, call := range message.Calls {
+			var item wireCall
+			item.Function.Name = call.Name
+			if ollama {
+				item.Function.Arguments = json.RawMessage(call.Arguments)
+				if args := bytes.TrimSpace(item.Function.Arguments); !bytes.HasPrefix(args, []byte("{")) || !json.Valid(args) {
+					item.Function.Arguments = json.RawMessage("{}")
+				}
+			} else {
+				item.ID, item.Type = call.ID, "function"
+				item.Function.Arguments, _ = json.Marshal(call.Arguments)
+			}
+			calls = append(calls, item)
+		}
+		if len(calls) > 0 {
+			wire["tool_calls"] = calls
+		}
+		out = append(out, wire)
 	}
 	return out
 }
@@ -281,7 +341,7 @@ func wireMessages(messages []Message) []wireMessage {
 func (c *Client) ollama(ctx context.Context, request Request, out *stream) error {
 	body := map[string]any{
 		"model":    request.Model,
-		"messages": wireMessages(request.Messages),
+		"messages": wireMessages(request.Messages, true),
 		"stream":   true,
 	}
 	if request.NumCtx > 0 {
@@ -292,6 +352,9 @@ func (c *Client) ollama(ctx context.Context, request Request, out *stream) error
 	if request.Think != nil {
 		body["think"] = *request.Think
 	}
+	if len(request.Tools) > 0 {
+		body["tools"] = request.Tools
+	}
 	response, err := c.post(ctx, request.Endpoint, "/api/chat", body)
 	if err != nil {
 		return err
@@ -301,8 +364,9 @@ func (c *Client) ollama(ctx context.Context, request Request, out *stream) error
 	err = lines(response.Body, func(line []byte) error {
 		var chunk struct {
 			Message struct {
-				Content  string `json:"content"`
-				Thinking string `json:"thinking"`
+				Content  string     `json:"content"`
+				Thinking string     `json:"thinking"`
+				Calls    []wireCall `json:"tool_calls"`
 			} `json:"message"`
 			Done            bool   `json:"done"`
 			Error           string `json:"error"`
@@ -315,7 +379,12 @@ func (c *Client) ollama(ctx context.Context, request Request, out *stream) error
 		if chunk.Error != "" {
 			return &ServerError{Endpoint: request.Endpoint.Name, Status: http.StatusOK, Message: chunk.Error}
 		}
-		out.emit(Delta{Content: chunk.Message.Content, Thinking: chunk.Message.Thinking})
+		calls := make([]ToolCall, 0, len(chunk.Message.Calls))
+		for _, item := range chunk.Message.Calls {
+			calls = append(calls, ToolCall{ID: item.ID, Name: item.Function.Name, Arguments: string(item.Function.Arguments)})
+		}
+		out.calls = append(out.calls, calls...)
+		out.emit(Delta{Content: chunk.Message.Content, Thinking: chunk.Message.Thinking, Calls: calls})
 		if chunk.Done {
 			done = true
 			out.usage = Usage{PromptTokens: chunk.PromptEvalCount, CompletionTokens: chunk.EvalCount}
@@ -339,11 +408,14 @@ func (c *Client) ollama(ctx context.Context, request Request, out *stream) error
 func (c *Client) openAI(ctx context.Context, request Request, out *stream) error {
 	body := map[string]any{
 		"model":    request.Model,
-		"messages": wireMessages(request.Messages),
+		"messages": wireMessages(request.Messages, false),
 		"stream":   true,
 		// Asks for token counts on the last chunk. Servers that do not know
 		// the option ignore it.
 		"stream_options": map[string]any{"include_usage": true},
+	}
+	if len(request.Tools) > 0 {
+		body["tools"] = request.Tools
 	}
 	response, err := c.post(ctx, request.Endpoint, "/v1/chat/completions", body)
 	if err != nil {
@@ -351,6 +423,7 @@ func (c *Client) openAI(ctx context.Context, request Request, out *stream) error
 	}
 	defer func() { _ = response.Body.Close() }()
 	finished := false
+	calls := map[int]ToolCall{}
 	err = lines(response.Body, func(line []byte) error {
 		payload, ok := bytes.CutPrefix(line, []byte("data:"))
 		if !ok {
@@ -371,9 +444,10 @@ func (c *Client) openAI(ctx context.Context, request Request, out *stream) error
 		var chunk struct {
 			Choices []struct {
 				Delta struct {
-					Content          string `json:"content"`
-					ReasoningContent string `json:"reasoning_content"`
-					Reasoning        string `json:"reasoning"`
+					Content          string     `json:"content"`
+					ReasoningContent string     `json:"reasoning_content"`
+					Reasoning        string     `json:"reasoning"`
+					Calls            []wireCall `json:"tool_calls"`
 				} `json:"delta"`
 				FinishReason *string `json:"finish_reason"`
 			} `json:"choices"`
@@ -390,6 +464,17 @@ func (c *Client) openAI(ctx context.Context, request Request, out *stream) error
 			return &ServerError{Endpoint: request.Endpoint.Name, Status: http.StatusOK, Message: errorText(payload)}
 		}
 		for _, choice := range chunk.Choices {
+			for _, item := range choice.Delta.Calls {
+				call := calls[item.Index]
+				call.ID += item.ID
+				call.Name += item.Function.Name
+				var args string
+				if err := json.Unmarshal(item.Function.Arguments, &args); err != nil && len(item.Function.Arguments) > 0 {
+					args = string(item.Function.Arguments)
+				}
+				call.Arguments += args
+				calls[item.Index] = call
+			}
 			thinking := choice.Delta.ReasoningContent
 			if thinking == "" {
 				thinking = choice.Delta.Reasoning
@@ -413,5 +498,17 @@ func (c *Client) openAI(ctx context.Context, request Request, out *stream) error
 		}
 		return fmt.Errorf("%s closed the stream before the answer was complete", request.Endpoint.Name)
 	}
+	indices := make([]int, 0, len(calls))
+	for index := range calls {
+		indices = append(indices, index)
+	}
+	slices.Sort(indices)
+	for _, index := range indices {
+		out.calls = append(out.calls, calls[index])
+	}
+	if len(out.calls) > 0 {
+		out.emit(Delta{Calls: out.calls})
+	}
+
 	return nil
 }

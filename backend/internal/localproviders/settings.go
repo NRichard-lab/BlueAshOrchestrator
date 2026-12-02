@@ -350,7 +350,8 @@ type Readiness struct {
 	// Reachable is how many endpoints answered.
 	Reachable int `json:"reachable"`
 	// ChatModels is how many chat-capable models they list between them.
-	ChatModels int `json:"chatModels"`
+	ChatModels     int      `json:"chatModels"`
+	VerifiedModels []string `json:"verifiedModels,omitempty"`
 	// Reason says what is missing when State is ReadinessNeedsSetup.
 	Reason string `json:"reason,omitempty"`
 }

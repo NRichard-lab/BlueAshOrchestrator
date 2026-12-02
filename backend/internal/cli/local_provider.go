@@ -70,7 +70,7 @@ func newLocalProviderListCommand(_ *commandContext) *cobra.Command {
 			// Inspected, not just probed, so a model that cannot hold a
 			// conversation (an embedding model) is not listed as one to code
 			// with. Inspection is metadata requests only.
-			results := localproviders.DiscoverAll(cmd.Context(), client, localproviders.All(dataDir), localProviderSettings(cmd, dataDir))
+			results := localproviders.DiscoverAll(cmd.Context(), client, localproviders.All(dataDir), localProviderSettings(cmd, dataDir), dataDir)
 			if asJSON {
 				encoder := json.NewEncoder(cmd.OutOrStdout())
 				encoder.SetIndent("", "  ")

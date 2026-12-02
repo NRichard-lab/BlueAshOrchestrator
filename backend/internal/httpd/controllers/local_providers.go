@@ -156,7 +156,7 @@ func (c *LocalProvidersController) list(w http.ResponseWriter, r *http.Request) 
 	// Discovery inspects each model over metadata routes, so the list can say
 	// what a model can do and leave out the ones that cannot chat. It never
 	// sends a model anything.
-	discoveries := localproviders.DiscoverAll(r.Context(), c.client(), localproviders.All(c.DataDir), c.settings())
+	discoveries := localproviders.DiscoverAll(r.Context(), c.client(), localproviders.All(c.DataDir), c.settings(), c.DataDir)
 	out := make([]LocalProviderDTO, 0, len(discoveries))
 	for _, discovery := range discoveries {
 		out = append(out, discoveryDTO(discovery))
@@ -318,7 +318,7 @@ func (c *LocalProvidersController) inspect(w http.ResponseWriter, r *http.Reques
 		writeLocalProviderError(w, http.StatusBadGateway, err)
 		return
 	}
-	envelope.WriteJSON(w, http.StatusOK, localproviders.ApplyOverrides(capabilities, c.settings().Override(capabilities.ID)))
+	envelope.WriteJSON(w, http.StatusOK, localproviders.ResolveCapabilities(c.DataDir, endpoint, capabilities, c.settings().Override(capabilities.ID)))
 }
 
 func (c *LocalProvidersController) putKey(w http.ResponseWriter, r *http.Request) {

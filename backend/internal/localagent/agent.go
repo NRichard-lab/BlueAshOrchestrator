@@ -47,14 +47,16 @@ type Options struct {
 	Generation *http.Client
 	// Metadata is the HTTP client for metadata requests. Nil uses the
 	// localproviders default, which times out quickly.
-	Metadata *http.Client
-	Version  string
-	Log      *slog.Logger
+	Metadata     *http.Client
+	DisableTools bool
+	Version      string
+	Log          *slog.Logger
 }
 
 // updater is the part of the ACP connection the agent sends through.
 type updater interface {
 	SessionUpdate(ctx context.Context, params acp.SessionNotification) error
+	RequestPermission(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error)
 }
 
 // Agent implements the agent side of ACP.
@@ -227,6 +229,12 @@ func (a *Agent) LoadSession(ctx context.Context, params acp.LoadSessionRequest) 
 
 func replayUpdates(message storedMessage) []acp.SessionUpdate {
 	switch message.Role {
+	case generate.RoleTool:
+		id := acp.ToolCallId(message.ID)
+		return []acp.SessionUpdate{
+			acp.StartToolCall(id, message.ToolTitle, acp.WithStartKind(message.ToolKind)),
+			acp.UpdateToolCall(id, acp.WithUpdateStatus(message.ToolStatus), acp.WithUpdateRawOutput(message.Content)),
+		}
 	case generate.RoleUser:
 		update := acp.UpdateUserMessageText(message.Content)
 		update.UserMessageChunk.MessageId = acp.Ptr(message.ID)
@@ -373,7 +381,7 @@ func (a *Agent) resolve(ctx context.Context, sessionModel string, settings local
 		}
 		return target{}, failure("%v. Is the model server running?", err)
 	}
-	capabilities = localproviders.ApplyOverrides(capabilities, settings.Override(capabilities.ID))
+	capabilities = localproviders.ResolveCapabilities(a.opts.DataDir, endpoint, capabilities, settings.Override(capabilities.ID))
 	if !capabilities.Chat {
 		return target{}, failure("%s is an embedding model and cannot hold a conversation. Pick a chat model.", capabilities.ID)
 	}
@@ -424,12 +432,33 @@ func (a *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 	if instructions := standingInstructions(settings.InstructionsLevel(), readStandardInstructions(a.opts.InstructionsFile), cwd); instructions != "" {
 		messages = append(messages, generate.Message{Role: generate.RoleSystem, Content: instructions})
 	}
-	for _, message := range history {
-		messages = append(messages, generate.Message{Role: message.Role, Content: message.Content})
+	compact := userText == "/compact"
+	historyStart := 0
+	for i, message := range history {
+		if message.Compact {
+			historyStart = i
+		}
 	}
-	messages = append(messages, generate.Message{Role: generate.RoleUser, Content: userText})
+	for _, message := range history[historyStart:] {
+		if (a.opts.DisableTools || !where.capabilities.Tools.Value) && message.Role == generate.RoleTool {
+			continue
+		}
+		calls := message.Calls
+		if a.opts.DisableTools || !where.capabilities.Tools.Value {
+			calls = nil
+		}
+		messages = append(messages, generate.Message{Role: message.Role, Content: message.Content, Calls: calls, ToolID: message.ToolID, ToolName: message.ToolName})
+	}
+	modelText := userText
+	if compact {
+		modelText = "/compact: Summarize the conversation so far for use as future context. Preserve decisions, open tasks, and relevant workspace paths."
+	}
+	messages = append(messages, generate.Message{Role: generate.RoleUser, Content: modelText})
 
 	request := generate.Request{Endpoint: where.endpoint, Model: where.model, Messages: messages}
+	if !compact && !a.opts.DisableTools && where.capabilities.Tools.Value {
+		request.Tools = toolDefinitions()
+	}
 	if where.endpoint.Kind == localproviders.KindOllama {
 		request.NumCtx = where.capabilities.Context.Value
 		if where.capabilities.Thinking.Value {
@@ -441,7 +470,12 @@ func (a *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 	if params.MessageId != nil && strings.TrimSpace(*params.MessageId) != "" {
 		userMessage.ID = strings.TrimSpace(*params.MessageId)
 	}
-	reply := storedMessage{ID: newMessageID(), Role: generate.RoleAssistant}
+	kept := []storedMessage{userMessage}
+	var reply storedMessage
+	var response generate.Response
+	var usage generate.Usage
+	var observation localproviders.Observation
+	trimmed := false
 	send := func(update acp.SessionUpdate) {
 		// A failed notification means the client is gone; the turn's own
 		// context ends with the connection.
@@ -456,29 +490,98 @@ func (a *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 		}
 	}
 
-	response, err := a.client.Chat(turnCtx, turn, request, onDelta)
-	if err != nil && request.Think != nil && thinkingRefused(err) && response.Message.Content == "" {
-		// The server says this model cannot think after all. The same turn is
-		// sent once more without asking for it.
-		request.Think = nil
+	for round := 0; round <= maxToolRounds; round++ {
+		if turnCtx.Err() != nil {
+			break
+		}
+		reply = storedMessage{ID: newMessageID(), Role: generate.RoleAssistant}
+		if trimToolResults(request.Messages, where.capabilities.Context.Value, response.Usage) && !trimmed {
+			notice := storedMessage{ID: newMessageID(), Role: generate.RoleAssistant, Content: "Older tool output was trimmed from the model context."}
+			send(messageUpdate(notice.ID, notice.Content))
+			kept = append(kept, notice)
+			trimmed = true
+		}
 		response, err = a.client.Chat(turnCtx, turn, request, onDelta)
+		if err != nil && request.Think != nil && thinkingRefused(err) && emptyReply(response.Message) {
+			// The server says this model cannot think after all. The same turn is
+			// sent once more without asking for it.
+			observation.Thinking = acp.Ptr(false)
+			request.Think = nil
+			response, err = a.client.Chat(turnCtx, turn, request, onDelta)
+		}
+		if err != nil && round == 0 && len(request.Tools) > 0 && toolsRefused(err) && emptyReply(response.Message) {
+			observation.Tools = acp.Ptr(false)
+			request.Tools = nil
+			request.Messages = plainHistory(request.Messages)
+			response, err = a.client.Chat(turnCtx, turn, request, onDelta)
+		}
+		if err == nil {
+			if len(request.Tools) > 0 {
+				observation.Tools = acp.Ptr(true)
+			}
+			if request.Think != nil {
+				observation.Thinking = acp.Ptr(true)
+			}
+		}
+		usage.PromptTokens += response.Usage.PromptTokens
+		usage.CompletionTokens += response.Usage.CompletionTokens
+		reply.Content, reply.Thinking = response.Message.Content, response.Message.Thinking
+		if err != nil || turnCtx.Err() != nil || len(response.Message.Calls) == 0 || len(request.Tools) == 0 || round == maxToolRounds {
+			answered := reply.Content != "" || reply.Thinking != ""
+			if err == nil && turnCtx.Err() == nil && len(response.Message.Calls) > 0 {
+				notice := "Tool calls are unavailable for this turn."
+				if round == maxToolRounds {
+					notice = "Stopped after 25 tool rounds."
+				}
+				send(messageUpdate(reply.ID, notice))
+				reply.Content += notice
+				answered = true
+			}
+			if answered {
+				reply.Compact = compact && err == nil && turnCtx.Err() == nil && len(response.Message.Calls) == 0 && reply.Content != ""
+				kept = append(kept, reply)
+			}
+			break
+		}
+		for i := range response.Message.Calls {
+			call := &response.Message.Calls[i]
+			if call.ID == "" {
+				call.ID = "call_" + newMessageID()
+			}
+		}
+		reply.Calls = response.Message.Calls
+		request.Messages = append(request.Messages, response.Message)
+		kept = append(kept, reply)
+		for _, call := range reply.Calls {
+			result := a.executeTool(turnCtx, params.SessionId, cwd, call, send)
+			kept = append(kept, result)
+			request.Messages = append(request.Messages, generate.Message{Role: result.Role, Content: result.Content, ToolID: result.ToolID, ToolName: result.ToolName})
+		}
 	}
-	reply.Content, reply.Thinking = response.Message.Content, response.Message.Thinking
 
 	cancelled := turnCtx.Err() != nil
+	if !cancelled {
+		observation.Verified = err == nil && len(response.Message.Calls) == 0
+		if observation.Verified && where.capabilities.Digest != "" {
+			metadataCtx, stop := context.WithTimeout(turnCtx, metadataTimeout)
+			loaded, inspectErr := localproviders.Inspect(metadataCtx, a.opts.Metadata, where.endpoint, where.model)
+			stop()
+			if inspectErr == nil && loaded.Digest == where.capabilities.Digest {
+				observation.Context = loaded.LoadedContext
+			}
+		}
+		if saveErr := localproviders.RecordObservation(a.opts.DataDir, where.endpoint, where.capabilities, observation); saveErr != nil {
+			a.log.Warn("local model observation not saved", "model", where.capabilities.ID, "error", saveErr)
+		}
+	}
 	if err != nil && !cancelled {
 		a.log.Warn("local models turn failed", "session", sessionID, "turn", turn.ID(), "model", where.capabilities.ID, "error", err)
-		return acp.PromptResponse{}, failure("%v", err)
 	}
 
 	// A completed turn is kept. So is a stopped one that had begun to answer:
 	// the person saw that text, so the model should see it next turn too.
-	if !cancelled || reply.Content != "" {
+	if (!cancelled && err == nil) || len(kept) > 1 {
 		first := len(history) == 0
-		kept := []storedMessage{userMessage}
-		if reply.Content != "" || reply.Thinking != "" {
-			kept = append(kept, reply)
-		}
 		current.mu.Lock()
 		current.transcript.Messages = append(current.transcript.Messages, kept...)
 		current.transcript.UpdatedAt = time.Now().UTC()
@@ -503,6 +606,9 @@ func (a *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
 
+	if err != nil {
+		return acp.PromptResponse{}, failure("%v", err)
+	}
 	used := response.Usage.PromptTokens + response.Usage.CompletionTokens
 	if used > 0 {
 		send(acp.SessionUpdate{UsageUpdate: &acp.SessionUsageUpdate{
@@ -515,7 +621,7 @@ func (a *Agent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Promp
 		StopReason:    acp.StopReasonEndTurn,
 		UserMessageId: acp.Ptr(userMessage.ID),
 		Usage: &acp.Usage{
-			InputTokens: response.Usage.PromptTokens, OutputTokens: response.Usage.CompletionTokens, TotalTokens: used,
+			InputTokens: usage.PromptTokens, OutputTokens: usage.CompletionTokens, TotalTokens: usage.PromptTokens + usage.CompletionTokens,
 		},
 	}, nil
 }
@@ -528,5 +634,5 @@ func thinkingRefused(err error) bool {
 		return false
 	}
 	message := strings.ToLower(server.Message)
-	return strings.Contains(message, "think")
+	return strings.Contains(message, "think") && (strings.Contains(message, "support") || strings.Contains(message, "not allowed"))
 }

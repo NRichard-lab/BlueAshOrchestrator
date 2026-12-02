@@ -79,7 +79,7 @@ func TestNothingOutsideATurnReachesAGenerationRoute(t *testing.T) {
 	localproviders.Probe(ctx, client, endpoint)
 	localproviders.ProbeAll(ctx, client, localproviders.All(dir))
 	localproviders.Discover(ctx, client, endpoint, settings)
-	localproviders.DiscoverAll(ctx, client, localproviders.All(dir), settings)
+	localproviders.DiscoverAll(ctx, client, localproviders.All(dir), settings, dir)
 	for _, model := range []string{"qwen3:8b", "nomic-embed-text:latest", "not-pulled"} {
 		_, _ = localproviders.Inspect(ctx, client, endpoint, model)
 	}

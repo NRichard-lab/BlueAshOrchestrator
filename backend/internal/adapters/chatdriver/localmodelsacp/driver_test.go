@@ -95,3 +95,12 @@ func TestPromptErrorFailureUsesTheWordsOfTheRunner(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigureDisablesToolsForRestrictedLaunches(t *testing.T) {
+	for _, cfg := range []acpdriver.LaunchConfig{{DisableTools: true}, {ReadOnly: true}} {
+		args, _, err := configure(context.Background(), cfg)
+		if err != nil || !reflect.DeepEqual(args, []string{"local-agent", "acp", "--no-tools"}) {
+			t.Fatalf("configure(%+v) = %v, %v", cfg, args, err)
+		}
+	}
+}

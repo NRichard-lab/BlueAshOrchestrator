@@ -10,6 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/localagent/generate"
 )
 
 // transcriptVersion is the only transcript shape this build writes.
@@ -22,10 +26,17 @@ const sessionIDPrefix = "lm-"
 type storedMessage struct {
 	// ID is stable across replays, so a reloaded history groups the same way
 	// it did live.
-	ID       string `json:"id"`
-	Role     string `json:"role"`
-	Content  string `json:"content"`
-	Thinking string `json:"thinking,omitempty"`
+	ID         string              `json:"id"`
+	Role       string              `json:"role"`
+	Content    string              `json:"content"`
+	Thinking   string              `json:"thinking,omitempty"`
+	Calls      []generate.ToolCall `json:"toolCalls,omitempty"`
+	ToolID     string              `json:"toolId,omitempty"`
+	ToolName   string              `json:"toolName,omitempty"`
+	ToolTitle  string              `json:"toolTitle,omitempty"`
+	ToolKind   acp.ToolKind        `json:"toolKind,omitempty"`
+	Compact    bool                `json:"compact,omitempty"`
+	ToolStatus acp.ToolCallStatus  `json:"toolStatus,omitempty"`
 }
 
 // transcript is one session's conversation.
