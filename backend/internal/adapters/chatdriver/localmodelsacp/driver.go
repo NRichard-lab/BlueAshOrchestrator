@@ -54,8 +54,7 @@ func configure(_ context.Context, cfg acpdriver.LaunchConfig) ([]string, map[str
 	}
 	if cfg.SystemPrompt != "" {
 		// Written to a file because the full standing instructions can pass
-		// Windows' command-line limit. The runner reads it only when the
-		// instructions level is "standard".
+		// Windows' command-line limit. It may also carry a provider handoff.
 		path, err := acpdriver.SystemPromptFile(cfg, instructionsDir)
 		if err != nil {
 			return nil, nil, err

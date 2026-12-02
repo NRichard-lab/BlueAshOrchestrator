@@ -91,8 +91,8 @@ func (h AgentHarness) NoBackgroundPrompts() bool {
 
 // ForwardsLifecycleMessagesByDefault reports whether a new session on h starts
 // with CI failures and review comments forwarded to it. They are messages
-// Orchestrator writes, so Local Models starts with them off; the session's
-// existing switches turn them on.
+// Orchestrator writes, so Local Models starts with them off and refuses
+// automated prompts.
 func (h AgentHarness) ForwardsLifecycleMessagesByDefault() bool {
 	return h != HarnessLocalModels
 }

@@ -527,6 +527,20 @@ func TestStoppingATurnCancelsTheRequest(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the turn never reached the server")
 	}
+	// The HTTP flush does not prove the ACP client received the delta yet.
+	deadline := time.After(10 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if reply, _, _ := client.text(); reply == "partial" {
+			break
+		}
+		select {
+		case <-ticker.C:
+		case <-deadline:
+			t.Fatal("the client never received the first chunk")
+		}
+	}
 	if err := conn.Cancel(context.Background(), acp.CancelNotification{SessionId: id}); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}

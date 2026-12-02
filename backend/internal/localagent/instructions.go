@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/localproviders"
 )
 
@@ -19,24 +20,43 @@ const compactInstructions = "You are a coding assistant working with a person in
 // standingInstructions returns the text that goes in front of the
 // conversation for a level, or "" for none.
 //
-//   - none: nothing. The model sees only the conversation.
+//   - none: only inherited conversation context, if present.
 //   - compact: the short note above, with the project directory.
 //   - standard: the full standing instructions the daemon gave this session.
 //     Without them (the runner started on its own, outside a managed session)
 //     the compact note is used, because there is nothing fuller to send.
 func standingInstructions(level localproviders.Instructions, standard, cwd string) string {
-	switch level {
-	case localproviders.InstructionsNone:
-		return ""
-	case localproviders.InstructionsStandard:
-		if text := strings.TrimSpace(standard); text != "" {
-			return text
+	standard = strings.TrimSpace(standard)
+	// A provider handoff is conversation history. Include it even when the
+	// user opts out of standing instructions. Nothing is sent until Prompt.
+	handoff := ""
+	index := strings.LastIndex(standard, "\n\n"+domain.ProviderHandoffHeading)
+	if strings.HasPrefix(standard, domain.ProviderHandoffHeading) {
+		index = 0
+	}
+	if index >= 0 {
+		candidate := strings.TrimSpace(standard[index:])
+		note := strings.TrimPrefix(candidate, domain.ProviderHandoffHeading)
+		if strings.HasPrefix(note, domain.HandoffNotePrefix) && strings.HasSuffix(note, "</ao-handoff-request>") {
+			handoff = candidate
 		}
 	}
-	if cwd = strings.TrimSpace(cwd); cwd != "" {
-		return compactInstructions + " The project directory is " + cwd + "."
+	switch level {
+	case localproviders.InstructionsNone:
+		return handoff
+	case localproviders.InstructionsStandard:
+		if standard != "" {
+			return standard
+		}
 	}
-	return compactInstructions
+	instructions := compactInstructions
+	if cwd = strings.TrimSpace(cwd); cwd != "" {
+		instructions += " The project directory is " + cwd + "."
+	}
+	if handoff != "" {
+		instructions += "\n\n" + handoff
+	}
+	return instructions
 }
 
 // readStandardInstructions reads the standing instructions file the daemon

@@ -14,9 +14,8 @@ import (
 // harness needs nothing else installed.
 func newLocalAgentCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:    "local-agent",
-		Short:  "Run the built-in Local Models agent (internal)",
-		Hidden: true,
+		Use:   "local-agent",
+		Short: "Run the built-in Local Models agent over ACP",
 	}
 	cmd.AddCommand(newLocalAgentACPCommand())
 	return cmd
@@ -49,6 +48,6 @@ func newLocalAgentACPCommand() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&disableTools, "no-tools", false, "Disable workspace tools")
 	cmd.Flags().StringVar(&model, "model", "", "Model the session starts with, as <endpoint>/<model>")
-	cmd.Flags().StringVar(&instructionsFile, "instructions-file", "", "File holding the full standing instructions, used at the standard instructions level")
+	cmd.Flags().StringVar(&instructionsFile, "instructions-file", "", "File holding standing instructions and optional inherited conversation context")
 	return cmd
 }

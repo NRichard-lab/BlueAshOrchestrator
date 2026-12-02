@@ -17,6 +17,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/chatdriver/acp"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/chatdriver/persistenthost"
+	"github.com/aoagents/agent-orchestrator/backend/internal/cli"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
@@ -26,6 +27,13 @@ const acpReplayFrames = 20543
 
 // The test binary doubles as the detached host, as in the ACP driver's tests.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "local-agent" {
+		if err := cli.Execute(); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if len(os.Args) >= 8 && os.Args[1] == "chat-host" {
 		if os.Args[5] != string(persistenthost.ProtocolACP) || os.Args[7] != "--" {
 			os.Exit(2)

@@ -10,13 +10,13 @@ import { useIndependentSideChats } from "./IndependentSideChats";
 import type { ChatDraftExcerptReference } from "../../lib/chat-drafts";
 import { useSideChatsAvailable } from "../../lib/side-chats";
 /**
- * The central surface for a chat-mode session.
- *
- * Mounted by SessionView when the session's persisted mode is `chat`. It owns the
- * conversation query and command wiring so ChatWorkspace stays a pure view of a
- * snapshot — which is what lets the same component render fixtures in the dev
- * preview and live data here.
- */
+	* The central surface for a chat-mode session.
+	*
+	* Mounted by SessionView when the session's persisted mode is `chat`. It owns the
+	* conversation query and command wiring so ChatWorkspace stays a pure view of a
+	* snapshot — which is what lets the same component render fixtures in the dev
+	* preview and live data here.
+	*/
 
 import { AlertTriangle, Loader2 } from "@/components/app-icons";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -594,6 +594,28 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// The model the running agent reports, kept so this chat names it at once the next time it loads.
 	const liveModel = settingsLoading || !targetChatControllerReady || controllerTransitioning ? undefined
 		: providerOptions.find((option) => option.category === "model" || option.id === "model")?.currentValue ?? snapshot?.settings?.model;
+	const localTurn = snapshot?.harness === "local-models"
+		? snapshot.turns.find((turn) => turn.state === "running") : undefined;
+	const hasLocalOutput = localTurn && snapshot?.items.some((item) => item.turnId === localTurn.id &&
+		(item.kind === "message" ? item.role === "assistant" && Boolean(item.text) : item.kind === "activity"));
+	const localModelAtStart = useQuery({
+		queryKey: ["local-model-at-turn-start", hostId, snapshot?.conversationId, localTurn?.id, liveModel],
+		enabled: Boolean(localTurn && !hasLocalOutput && !hostUnreachable),
+		staleTime: Infinity,
+		retry: false,
+		refetchOnWindowFocus: false,
+		queryFn: async ({ signal }) => {
+			const client = clientForSessionHost(hostId);
+			const id = liveModel || (await client.GET("/api/v1/local-models/settings", { signal })).data?.default;
+			const slash = id?.indexOf("/") ?? -1;
+			if (!id || slash <= 0) return null;
+			const { data } = await client.GET("/api/v1/local-providers/{name}/models/{model}", {
+				params: { path: { name: id.slice(0, slash), model: id.slice(slash + 1) } }, signal,
+			});
+			return data?.kind === "ollama" && !data.loaded ? data.model : null;
+		},
+	});
+	const loadingLocalModel = localTurn && !hasLocalOutput ? localModelAtStart.data : null;
 	useEffect(() => {
 		if (liveModel && snapshot?.harness) rememberChatLastModel(uiSessionId, snapshot.harness, liveModel);
 	}, [liveModel, snapshot?.harness, uiSessionId]);
@@ -679,6 +701,9 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	return (
 		<div className="relative h-full min-h-0">
 			{refreshError && !hostUnreachable ? <p role="alert" className="px-4 py-2 text-xs text-destructive">{refreshError}</p> : null}
+			{loadingLocalModel ? <p role="status" className="pointer-events-none absolute inset-x-0 top-0 z-10 mx-auto w-fit rounded bg-background px-3 py-1 text-xs text-muted-foreground">
+				{t("chat.localModelLoading", { model: loadingLocalModel })}
+			</p> : null}
 			{sideChatContainer ? createPortal(sideChats.panel, sideChatContainer) : null}
 			{accountSwitch.dialog}
 			<ForkSessionContext.Provider value={session}>
@@ -751,10 +776,10 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 					// text goes to the agent as typed (it may be the harness's own skill),
 					// so a failed side launch can never strand the main draft.
 					const btw = sideCreationEnabled ? /^\/btw(?:\s+|$)/i.exec(text) : null;
-     if (btw && fileReferences?.length) {
-      throw Object.assign(new Error("File annotations cannot be sent to side chats yet. Send in the main chat or remove the file annotations."), { code: "CHAT_FILE_REFERENCES_SIDE_UNSUPPORTED" });
-     }
-     if (btw) {
+					if (btw && fileReferences?.length) {
+						throw Object.assign(new Error("File annotations cannot be sent to side chats yet. Send in the main chat or remove the file annotations."), { code: "CHAT_FILE_REFERENCES_SIDE_UNSUPPORTED" });
+					}
+					if (btw) {
 						openSideInspector();
 						const side = await sideChats.create(undefined, true, clientMessageId);
 						const question = text.slice(btw[0].length).trim();

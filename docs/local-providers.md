@@ -105,6 +105,8 @@ use addresses on a network you trust.
 
 ## Local Models
 
+See the [harness guide](harnesses/local-models.md) for Chat switching and the ACP runner.
+
 Pick **Local Models** in the Chat harness picker, then select an endpoint and model.
 The model ID has the form `<endpoint>/<model>`. Names that contain slashes keep them
 after the endpoint prefix. Embedding models appear only in the `models --all` list.

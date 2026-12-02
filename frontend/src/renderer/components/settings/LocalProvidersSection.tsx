@@ -7,52 +7,35 @@ import { SettingsRow } from "./SettingsRow";
 import { SettingsSection } from "./SettingsSection";
 import { SettingsOptionMenu } from "./SettingsOptionMenu";
 
-type LocalEndpoint = {
-	name: string;
-	baseUrl: string;
-	kind: string;
-	builtin: boolean;
-	reachable: boolean;
-	models?: string[];
-	error?: string;
-	harnessEnv: string;
-};
+import type { components } from "../../../api/schema";
+import {
+	EndpointKeyEditor, EndpointModelDetails, LocalModelsSettings,
+	type LocalModelsSettingsData, type LocalModelsSettingsPatch,
+} from "./LocalModelsSettings";
 
-type HarnessLink = {
-	linked: boolean;
-	endpointName?: string;
-	model?: string;
-	hasApiKey?: boolean;
-	openCodeModel?: string;
-	harness: string;
-	requires: string;
-};
+type LocalEndpoint = components["schemas"]["LocalProvider"];
+type LocalProvidersResponse = components["schemas"]["LocalProvidersListResponse"];
 
-type LocalProvidersResponse = {
-	endpoints: LocalEndpoint[];
-	presets: Array<{ name: string; baseUrl: string; kind: string }>;
-	notes: Record<string, string>;
-	harnessLink?: HarnessLink;
-};
+async function localRequest<T>(path: string, init?: RequestInit): Promise<T> {
+	const response = await fetch(`${getApiBaseUrl()}/api/v1/${path}`, init);
+	const body = await response.json().catch(() => null);
+	if (!response.ok) throw new Error(body?.error || response.statusText);
+	return body as T;
+}
 
 const KIND_OPTIONS = [
 	{ value: "openai-compatible", label: "OpenAI-compatible" },
 	{ value: "ollama", label: "Ollama" },
 ] as const;
 
-async function fetchLocalProviders(): Promise<LocalProvidersResponse> {
-	const response = await fetch(`${getApiBaseUrl()}/api/v1/local-providers`);
-	if (!response.ok) throw new Error(await response.text());
-	return response.json() as Promise<LocalProvidersResponse>;
-}
-
 /**
- * Desktop Local options: probe Ollama / llama.cpp, add LAN or Bionic-style
- * OpenAI-compatible servers, and link one endpoint+model to the Local worker.
- */
+	* Desktop Local options: probe Ollama / llama.cpp, add LAN or Bionic-style
+	* OpenAI-compatible servers, and link one endpoint+model to the Local worker.
+	*/
 export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: boolean }) {
 	const { t } = useTranslation();
 	const [data, setData] = useState<LocalProvidersResponse | null>(null);
+	const [settings, setSettings] = useState<LocalModelsSettingsData | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [name, setName] = useState("bionic");
@@ -67,12 +50,19 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 		setError(null);
 		setBusy(true);
 		try {
-			const next = await fetchLocalProviders();
+			const [providers, localSettings] = await Promise.allSettled([
+				localRequest<LocalProvidersResponse>("local-providers"),
+				localRequest<LocalModelsSettingsData>("local-models/settings"),
+			]);
+			if (localSettings.status === "fulfilled") setSettings(localSettings.value);
+			if (providers.status === "rejected") throw providers.reason;
+			const next = providers.value;
 			setData(next);
 			if (next.harnessLink?.linked) {
 				setLinkEndpoint(next.harnessLink.endpointName || "");
 				setLinkModel(next.harnessLink.model || "");
 			}
+			if (localSettings.status === "rejected") throw localSettings.reason;
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 		} finally {
@@ -98,6 +88,37 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 		}
 		return options;
 	}, [data?.endpoints, linkEndpoint, linkModel]);
+
+	const updateSettings = async (patch: LocalModelsSettingsPatch) => {
+		setError(null);
+		setBusy(true);
+		try {
+			const next = await localRequest<LocalModelsSettingsData>("local-models/settings", {
+				method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+			});
+			setSettings(next);
+		} catch (err) {
+			setError(err instanceof Error ? err.message : String(err));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const updateKey = async (endpoint: string, key?: string) => {
+		setError(null);
+		setBusy(true);
+		try {
+			await localRequest(`local-providers/${encodeURIComponent(endpoint)}/key`, key
+				? { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key }) }
+				: { method: "DELETE" });
+			await reload();
+			return true;
+		} catch (err) {
+			setError(err instanceof Error ? err.message : String(err));
+			setBusy(false);
+			return false;
+		}
+	};
 
 	const addEndpoint = async () => {
 		setError(null);
@@ -199,9 +220,12 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 		<SettingsSection title={t("settings.localProviders")} titleHidden={titleHidden} grouped>
 			<p className="px-3 pb-2 text-xs text-muted-foreground">{t("settings.localProviders.description")}</p>
 			{error ? <p role="alert" className="px-3 pb-2 text-xs text-error">{error}</p> : null}
-			{data?.notes.bionic ? <p className="px-3 pb-2 text-xs text-muted-foreground">{data.notes.bionic}</p> : null}
-			{data?.notes.lan ? <p className="px-3 pb-2 text-xs text-muted-foreground">{data.notes.lan}</p> : null}
-			{data?.notes.local ? <p className="px-3 pb-2 text-xs text-muted-foreground">{data.notes.local}</p> : null}
+			{data?.notes?.bionic ? <p className="px-3 pb-2 text-xs text-muted-foreground">{data.notes.bionic}</p> : null}
+			{data?.notes?.lan ? <p className="px-3 pb-2 text-xs text-muted-foreground">{data.notes.lan}</p> : null}
+			{data?.notes?.local ? <p className="px-3 pb-2 text-xs text-muted-foreground">{data.notes.local}</p> : null}
+
+			{settings ? <LocalModelsSettings settings={settings} endpoints={data?.endpoints ?? []}
+				busy={busy} onChange={(patch) => void updateSettings(patch)} /> : null}
 
 			<SettingsRow
 				label={t("settings.localProviders.linkTitle")}
@@ -223,7 +247,7 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 							onChange={(value) => {
 								setLinkEndpoint(value);
 								const endpoint = (data?.endpoints ?? []).find((item) => item.name === value);
-								if (endpoint?.models?.[0]) setLinkModel(endpoint.models[0]);
+								setLinkModel(endpoint?.models?.[0] ?? "");
 							}}
 						/>
 					) : (
@@ -241,7 +265,7 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 							aria-label={t("settings.localProviders.linkModel")}
 							value={linkModel}
 							onChange={(event) => setLinkModel(event.target.value)}
-							placeholder="model-id"
+							placeholder={t("settings.localModels.modelPlaceholder")}
 						/>
 					)}
 					<Input
@@ -280,17 +304,19 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 					key={endpoint.name}
 					label={endpoint.name}
 					description={
-						<span className="flex flex-col gap-0.5">
+						<div className="flex flex-col gap-0.5">
 							<span className="break-all font-mono text-xs">{endpoint.baseUrl}</span>
 							<span className="text-xs text-muted-foreground">
 								{endpoint.reachable
 									? t("settings.localProviders.reachable", { count: endpoint.models?.length ?? 0 })
 									: endpoint.error || t("settings.localProviders.unreachable")}
 							</span>
-						</span>
+							{endpoint.modelInfo?.length ? <EndpointModelDetails models={endpoint.modelInfo} /> : null}
+						</div>
 					}
 				>
 					<div className="flex flex-wrap items-center gap-1">
+						<EndpointKeyEditor endpoint={endpoint} busy={busy} onChange={(key) => updateKey(endpoint.name, key)} />
 						<Button type="button" size="sm" variant="ghost" onClick={() => useForLocal(endpoint)}>
 							{t("settings.localProviders.useForLocal")}
 						</Button>
@@ -321,8 +347,8 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 
 			<SettingsRow label={t("settings.localProviders.add")}>
 				<div className="flex w-full max-w-xl flex-col gap-2">
-					<Input aria-label={t("settings.localProviders.name")} value={name} onChange={(event) => setName(event.target.value)} placeholder="bionic" />
-					<Input aria-label={t("settings.localProviders.url")} value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="http://127.0.0.1:1234" />
+					<Input aria-label={t("settings.localProviders.name")} value={name} onChange={(event) => setName(event.target.value)} placeholder={t("settings.localModels.endpointPlaceholder")} />
+					<Input aria-label={t("settings.localProviders.url")} value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder={t("settings.localModels.urlPlaceholder")} />
 					<SettingsOptionMenu
 						aria-label={t("settings.localProviders.kind")}
 						value={kind}

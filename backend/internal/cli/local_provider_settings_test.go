@@ -128,8 +128,8 @@ func TestLocalProviderStatusReportsSetupWithoutPromptingAModel(t *testing.T) {
 // not a way to prompt a model from the command line: it has no prompt flag.
 func TestLocalAgentCommandTakesNoPrompt(t *testing.T) {
 	cmd := newLocalAgentCommand()
-	if !cmd.Hidden {
-		t.Error("local-agent is visible before the harness has its documentation")
+	if cmd.Hidden {
+		t.Error("local-agent is missing from help")
 	}
 	acp, _, err := cmd.Find([]string{"acp"})
 	if err != nil || acp.Name() != "acp" {
@@ -140,7 +140,7 @@ func TestLocalAgentCommandTakesNoPrompt(t *testing.T) {
 			t.Errorf("local-agent acp has a --%s flag", name)
 		}
 	}
-	for _, name := range []string{"model", "instructions-file"} {
+	for _, name := range []string{"model", "instructions-file", "no-tools"} {
 		if acp.Flags().Lookup(name) == nil {
 			t.Errorf("local-agent acp lacks --%s", name)
 		}

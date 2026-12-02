@@ -1,4 +1,10 @@
 {
+	"settings.localProviders.linkTitle": "Local (OpenCode)",
+	"settings.localProviders.linkSave": "Local (OpenCode) にリンク",
+	"settings.localProviders.linkEndpoint": "Local (OpenCode) のエンドポイント",
+	"settings.localProviders.linkModel": "Local (OpenCode) のモデル",
+	"settings.localProviders.useForLocal": "Local (OpenCode) で使用",
+	"chat.localModelLoading": "{{model}} を読み込み中…",
 	"chat.draft.excerptTextLimit": "選択したテキストが24 KiBを超えています。短い範囲を選択してください。",
 	"chat.draft.excerptSourceLimit": "取得したソースが24 KiBを超えています。短い範囲を選択してください。",
 	"chat.draft.excerptMessageLimit": "メッセージと抜粋がサイズ上限を超えています。メッセージを短くするか、抜粋を削除してください。",

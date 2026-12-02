@@ -40,7 +40,7 @@ type Options struct {
 	// back to the default in local-models.json.
 	Model string
 	// InstructionsFile holds the full standing instructions the daemon gave
-	// this session. It is only read at the standard instructions level.
+	// this session, including any inherited conversation context.
 	InstructionsFile string
 	// Generation is the HTTP client for model calls. It must not have a
 	// Timeout. Nil uses a plain client.
