@@ -11,7 +11,10 @@
 // descendants of the test app.
 import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { join, resolve, sep, basename, dirname } from "node:path";
+import { win32 } from "node:path";
+
+// This harness handles Windows paths, including when its tests run on Linux.
+const { join, resolve, sep, basename, dirname } = win32;
 
 // Run-file directory basenames that map onto the default/installed pipe names.
 export const FORBIDDEN_RUN_DIR_NAMES = new Set([".ao", ".", "", "data", "dev"]);
