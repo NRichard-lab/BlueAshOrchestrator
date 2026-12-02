@@ -7,14 +7,16 @@ import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { daemonExitWasUngraceful, planDaemonAutoRestart } from "./daemon-auto-restart";
 import { keepDaemonAlive } from "./daemon-owner";
-import { createListenPortScanner, parseRunFile } from "../shared/daemon-discovery";
+import { daemonHandshakeRunFile } from "./daemon-run-file";
+import { BRAND } from "../shared/brand";
+import { createListenPortScanner, defaultRunFilePath, parseRunFile } from "../shared/daemon-discovery";
 import { browserDaemonOwnershipDecision, browserRuntimeRecoveryDecision, keepAliveForReplacement, portHolderPidToReplace, shouldReplaceDaemonForStartup } from "../shared/daemon-takeover";
 
 const source = ts.createSourceFile("main.ts", readFileSync(new URL("../main.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const functions = new Set([
 	"startDaemon", "startDaemonInner", "killDaemon", "readRunFileState", "cancelDaemonAutoRestart",
 	"scheduleDaemonAutoRestart", "daemonAutoRestartMarkerMatches", "stopDaemon", "reportDaemonRestartFailure", "startDaemonForRestart", "restartDaemon",
-	"refreshDaemonStatus", "handleBrowserRuntimeRejection",
+	"refreshDaemonStatus", "handleBrowserRuntimeRejection", "handshakeRunFilePath",
 ]);
 const controllerSource = source.statements.filter((node) => {
 	if (ts.isFunctionDeclaration(node)) return functions.has(node.name?.text ?? "");
@@ -70,7 +72,7 @@ function setup() {
 	const openSync = vi.fn(() => 73);
 	const context = vm.createContext({
 		lifecycleLog, planDaemonSpawnIsolation, applyDaemonOomScoreAdj,
-		console, Date, setTimeout, clearTimeout, setInterval, clearInterval, Buffer, path,
+		console, Date, setTimeout, clearTimeout, setInterval, clearInterval, Buffer, path: path.posix, BRAND,
 		openSync, closeSync: vi.fn(),
 		process: { env, platform: "linux", resourcesPath: "/owned/lab", kill: vi.fn() },
 		os: { homedir: () => "/owned/home" }, app, ipcMain: { handle: (name: string, handler: () => unknown) => ipc.set(name, handler) },
@@ -83,7 +85,9 @@ function setup() {
 		shouldReplaceDaemonForStartup, keepAliveForReplacement, gracefullyReplaceDaemonForBrowser: replace,
 		shouldLinkOnAttach: () => false, establishSupervisorLink, resolveDaemonFromPort: direct,
 		resolvedDaemonPort: () => 3001, readDaemonProbe: async () => null, daemonIdentityError: () => null,
-		runFilePath: () => "/owned/running.json", parseRunFile, readFile: read, rm: unlink,
+		isDev: true, installHome: { source: "default" },
+		runFilePath: () => "/owned/running.json", daemonHandshakeRunFile, defaultRunFilePath,
+		parseRunFile, readFile: read, rm: unlink,
 		portHolderPidToReplace, readProcessStartMs: async () => null, processAlive: () => false,
 		existsSync: () => true, ensureBundledTmuxStaged: stage, keepDaemonAlive,
 		spawn, daemonEnv, browserRuntimeToken: "test-only", createListenPortScanner,
