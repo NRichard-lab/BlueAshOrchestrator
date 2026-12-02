@@ -38,8 +38,12 @@ type Plugin struct {
 // New returns the Local Models adapter.
 func New() *Plugin { return &Plugin{executable: os.Executable} }
 
+// SupportsTerminalVersionRefresh is false for this Chat-only harness.
+func (*Plugin) SupportsTerminalVersionRefresh() bool { return false }
+
 var _ adapters.Adapter = (*Plugin)(nil)
 var _ ports.Agent = (*Plugin)(nil)
+var _ ports.AgentTerminalVersionRefresher = (*Plugin)(nil)
 var _ ports.AgentAuthChecker = (*Plugin)(nil)
 var _ ports.AgentBinaryResolver = (*Plugin)(nil)
 var _ ports.AgentBinaryResolutionInvalidator = (*Plugin)(nil)
