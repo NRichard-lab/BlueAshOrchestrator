@@ -26,7 +26,7 @@ async function fixtureDir(label: string): Promise<string> {
 
 describe("install home marker", () => {
 	it("round-trips relative paths against the install directory", () => {
-		const installDir = "D:\\Apps\\Orchestrator";
+		const installDir = path.resolve(os.tmpdir(), "Orchestrator");
 		const record = defaultInstallHomeRecord(installDir);
 		const raw = installHomeMarkerContents(record, installDir);
 		expect(JSON.parse(raw)).toMatchObject({
