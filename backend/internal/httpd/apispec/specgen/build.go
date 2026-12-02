@@ -523,9 +523,17 @@ var schemaNames = map[string]string{ //nolint:gosec // Public OpenAPI type names
 	// service/systemcheck: "SystemcheckReport" is a generic default name that
 	// reads like an internal type, not a wire response — rename to match the
 	// endpoint it serves, same treatment as AgentInventory above.
-	"SystemcheckReport":             "SystemRequirementsResponse",
-	"SystemcheckRequirement":        "SystemRequirement",
-	"ControllersInstallTargetParam": "InstallTargetParam",
+	"SystemcheckReport":                     "SystemRequirementsResponse",
+	"SystemcheckRequirement":                "SystemRequirement",
+	"ControllersLocalProviderDTO":           "LocalProviderDTO",
+	"ControllersLocalHarnessLinkDTO":        "LocalHarnessLinkDTO",
+	"ControllersPutLocalHarnessLinkRequest": "PutLocalHarnessLinkRequest",
+	"ControllersAddLocalProviderRequest":    "AddLocalProviderRequest",
+	"ControllersLocalProviderPresetDTO":     "LocalProviderPresetDTO",
+	"ControllersLocalProvidersResponse":     "LocalProvidersResponse",
+	"ControllersLocalProviderNameParam":     "LocalProviderNameParam",
+	"ControllersLocalProviderError":         "LocalProviderError",
+	"ControllersInstallTargetParam":         "InstallTargetParam",
 	// service/computeruse: the Cua Driver integration behind Settings and the computer-use tools.
 	"ComputeruseStatus":                        "ComputerUseStatus",
 	"ComputerusePermissions":                   "ComputerUsePermissions",
@@ -1038,6 +1046,13 @@ func systemOperations() []operation {
 				{http.StatusNotImplemented, envelope.APIError{}},
 			},
 		},
+		{method: http.MethodGet, path: "/api/v1/local-providers", id: "listLocalProviders", tag: "local-providers", summary: "Discover local provider endpoints", resps: []respUnit{{http.StatusOK, controllers.LocalProvidersResponse{}}}},
+		{method: http.MethodPost, path: "/api/v1/local-providers", id: "addLocalProvider", tag: "local-providers", summary: "Add a local provider endpoint", reqBody: controllers.AddLocalProviderRequest{}, resps: []respUnit{{http.StatusOK, controllers.LocalProviderDTO{}}, {http.StatusBadRequest, controllers.LocalProviderError{}}}},
+		{method: http.MethodGet, path: "/api/v1/local-providers/harness-link", id: "getLocalHarnessLink", tag: "local-providers", summary: "Read the legacy Local harness link", resps: []respUnit{{http.StatusOK, controllers.LocalHarnessLinkDTO{}}}},
+		{method: http.MethodPut, path: "/api/v1/local-providers/harness-link", id: "putLocalHarnessLink", tag: "local-providers", summary: "Set the legacy Local harness link", reqBody: controllers.PutLocalHarnessLinkRequest{}, resps: []respUnit{{http.StatusOK, controllers.LocalHarnessLinkDTO{}}, {http.StatusBadRequest, controllers.LocalProviderError{}}}},
+		{method: http.MethodDelete, path: "/api/v1/local-providers/harness-link", id: "deleteLocalHarnessLink", tag: "local-providers", summary: "Clear the legacy Local harness link", resps: []respUnit{{http.StatusNoContent, nil}, {http.StatusInternalServerError, controllers.LocalProviderError{}}}},
+		{method: http.MethodDelete, path: "/api/v1/local-providers/{name}", id: "deleteLocalProvider", tag: "local-providers", summary: "Remove a local provider endpoint", pathParams: []any{controllers.LocalProviderNameParam{}}, resps: []respUnit{{http.StatusNoContent, nil}, {http.StatusNotFound, controllers.LocalProviderError{}}}},
+
 		{
 			method: http.MethodPost, path: "/api/v1/system/install/{target}", id: "startSystemInstall", tag: "system",
 			summary:    "Start (or return the already-running) install job for a fixed system target",

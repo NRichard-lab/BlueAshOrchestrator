@@ -118,7 +118,7 @@ vi.mock("../lib/platform", async (importOriginal) => {
 
 vi.mock("../lib/bridge", () => ({
 	aoBridge: {
-		app: { getVersion, openExternal },
+		app: { ...window.ao?.app, getVersion, openExternal },
 		triage: { launch: triageLaunch },
 		clipboard: { writeText },
 		daemon: { getStatus: getDaemonStatus },

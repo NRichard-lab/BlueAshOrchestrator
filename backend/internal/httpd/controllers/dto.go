@@ -4712,3 +4712,67 @@ type ForkSessionResponse struct {
 	SessionID   domain.SessionID `json:"sessionId"`
 	DisplayName string           `json:"displayName"`
 }
+
+// LocalProviderDTO describes a local provider endpoint and its discovery result.
+type LocalProviderDTO struct {
+	Name      string   `json:"name"`
+	BaseURL   string   `json:"baseUrl"`
+	Kind      string   `json:"kind"`
+	Builtin   bool     `json:"builtin"`
+	Reachable bool     `json:"reachable"`
+	Models    []string `json:"models,omitempty"`
+	Error     string   `json:"error,omitempty"`
+	// HarnessEnv suggests which variable a harness typically reads for this kind.
+	HarnessEnv string `json:"harnessEnv"`
+}
+
+// LocalHarnessLinkDTO describes the legacy Local harness link without exposing its API key.
+type LocalHarnessLinkDTO struct {
+	Linked        bool   `json:"linked"`
+	EndpointName  string `json:"endpointName,omitempty"`
+	Model         string `json:"model,omitempty"`
+	HasAPIKey     bool   `json:"hasApiKey"`
+	OpenCodeModel string `json:"openCodeModel,omitempty"`
+	Harness       string `json:"harness"`
+	Requires      string `json:"requires"`
+}
+
+// PutLocalHarnessLinkRequest sets the endpoint, model, and optional API key for the legacy Local harness.
+type PutLocalHarnessLinkRequest struct {
+	EndpointName string `json:"endpointName"`
+	Model        string `json:"model"`
+	APIKey       string `json:"apiKey,omitempty"`
+}
+
+// AddLocalProviderRequest registers a named local provider endpoint.
+type AddLocalProviderRequest struct {
+	Name    string `json:"name"`
+	BaseURL string `json:"baseUrl"`
+	Kind    string `json:"kind"`
+}
+
+// LocalProviderPresetDTO describes a suggested endpoint configuration.
+type LocalProviderPresetDTO struct {
+	Name    string `json:"name"`
+	BaseURL string `json:"baseUrl"`
+	Kind    string `json:"kind"`
+}
+
+// LocalProvidersResponse lists discovered endpoints, presets, and the legacy Local harness link.
+type LocalProvidersResponse struct {
+	Endpoints   []LocalProviderDTO       `json:"endpoints"`
+	Presets     []LocalProviderPresetDTO `json:"presets"`
+	Notes       map[string]string        `json:"notes"`
+	HarnessLink LocalHarnessLinkDTO      `json:"harnessLink"`
+	ProbedAt    string                   `json:"probedAt"`
+}
+
+// LocalProviderNameParam identifies the endpoint named in the request path.
+type LocalProviderNameParam struct {
+	Name string `path:"name"`
+}
+
+// LocalProviderError carries the error message returned by a local provider operation.
+type LocalProviderError struct {
+	Error string `json:"error"`
+}
