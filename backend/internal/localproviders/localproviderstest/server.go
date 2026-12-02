@@ -172,12 +172,13 @@ func NewOllama(t testing.TB, models ...OllamaModel) *Server {
 		if family == "" {
 			family = "test"
 		}
+		info := map[string]any{"general.architecture": family}
+		if model.MaxContext > 0 {
+			info[family+".context_length"] = model.MaxContext
+		}
 		answer := map[string]any{
 			"details":    map[string]any{"family": family, "parameter_size": "8B", "quantization_level": "Q4_K_M"},
-			"model_info": map[string]any{"general.architecture": family},
-		}
-		if model.MaxContext > 0 {
-			answer["model_info"].(map[string]any)[family+".context_length"] = model.MaxContext
+			"model_info": info,
 		}
 		if model.Capabilities != nil {
 			answer["capabilities"] = model.Capabilities
