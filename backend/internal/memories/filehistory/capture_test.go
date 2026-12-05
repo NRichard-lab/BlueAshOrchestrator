@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -311,7 +312,10 @@ func TestCaptureSession_SnapshotsAreNotArtifacts(t *testing.T) {
 	}
 }
 
-func TestCaptureSession_RefusesVersionsSymlinkOutsideArtifactDir(t *testing.T) {
+// Version content is kept in the store's own area, never inside the session's
+// folder. A link planted where earlier versions kept it leads nowhere: the file
+// is versioned as usual and nothing is written through the link.
+func TestCaptureSession_NeverWritesThroughAVersionsLinkInTheSessionFolder(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("creating symlinks needs elevated privileges on Windows")
 	}
@@ -323,15 +327,22 @@ func TestCaptureSession_RefusesVersionsSymlinkOutsideArtifactDir(t *testing.T) {
 	h.write("page.html", "x")
 	h.tick()
 	h.tick()
-	if vs := h.versions("page.html"); len(vs) != 0 {
-		t.Fatalf("versioned through an escaping symlink: %+v", vs)
+	vs := h.versions("page.html")
+	if len(vs) != 1 {
+		t.Fatalf("page.html versions = %+v, want one", vs)
+	}
+	if _, ok := h.blob(vs[0].SHA256); !ok {
+		t.Fatal("the version's content is not in the store")
+	}
+	if home, _ := sessionfiles.BlobHome(h.dir); home == h.dir || strings.HasPrefix(home, outside) {
+		t.Fatalf("version content is kept under %s", home)
 	}
 	entries, err := os.ReadDir(outside)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(entries) != 0 {
-		t.Fatalf("wrote outside the artifact directory: %v", entries)
+		t.Fatalf("wrote through the link: %v", entries)
 	}
 }
 
@@ -522,7 +533,7 @@ func TestRegistrationBeforeFirstScanKeepsRenamedDeliverable(t *testing.T) {
 				if tracked {
 					h.tick()
 				}
-				svc := sessionsvc.NewWithDeps(sessionsvc.Deps{Store: h.store, DataDir: h.cap.dataDir})
+				svc := sessionsvc.NewWithDeps(sessionsvc.Deps{Store: h.store, DataDir: h.cap.dataDir, FileRows: h.rows})
 				for range 2 {
 					if _, err := svc.RegisterArtifacts(h.ctx, h.sess.ID, []string{from}); err != nil {
 						t.Fatal(err)

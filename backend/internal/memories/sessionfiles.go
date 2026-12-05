@@ -54,6 +54,28 @@ func (f SessionFiles) resolve(ctx context.Context, id domain.SessionID, create b
 	return store, memoryID, ok, err
 }
 
+// lookup resolves a session's memory for a read. A store that cannot be used
+// reads as holding nothing, so sessions start, list and run without Memories;
+// the store's own status says why it is unavailable. Nothing is created.
+func (f SessionFiles) lookup(ctx context.Context, id domain.SessionID) (*Store, string, bool, error) {
+	store, memoryID, ok, err := f.resolve(ctx, id, false)
+	if errors.Is(err, ErrUnavailable) {
+		return nil, "", false, nil
+	}
+	return store, memoryID, ok, err
+}
+
+// remove resolves a session's memory for a deletion the user asked for. With no
+// store chosen there is nothing to delete. A store that exists but cannot be
+// reached is an error: saying "deleted" would be false.
+func (f SessionFiles) remove(ctx context.Context, id domain.SessionID) (*Store, string, bool, error) {
+	store, memoryID, ok, err := f.resolve(ctx, id, false)
+	if errors.Is(err, ErrUnconfigured) {
+		return nil, "", false, nil
+	}
+	return store, memoryID, ok, err
+}
+
 const sessionFileColumns = `a.id, a.rel_path, a.registered_at, a.file_dev, a.file_ino, a.file_birth, a.file_generation, a.file_mtime, a.previous_paths, a.created_at,
 	EXISTS (SELECT 1 FROM attachment_versions v WHERE v.attachment_id = a.id)`
 
@@ -77,7 +99,7 @@ func scanSessionFile(row scanner, id domain.SessionID) (domain.SessionArtifactRe
 
 // ListSessionArtifacts lists the tracked files of a session.
 func (f SessionFiles) ListSessionArtifacts(ctx context.Context, id domain.SessionID) ([]domain.SessionArtifactRecord, error) {
-	store, memoryID, ok, err := f.resolve(ctx, id, false)
+	store, memoryID, ok, err := f.lookup(ctx, id)
 	if err != nil || !ok {
 		return []domain.SessionArtifactRecord{}, err
 	}
@@ -291,7 +313,7 @@ func (f SessionFiles) ApplySessionArtifactChanges(ctx context.Context, id domain
 // to the rows: the memory goes to the trash, with its files and history. Nothing
 // is destroyed; emptying the trash is a separate action.
 func (f SessionFiles) ClearSessionArtifacts(ctx context.Context, id domain.SessionID) error {
-	store, memoryID, ok, err := f.resolve(ctx, id, false)
+	store, memoryID, ok, err := f.remove(ctx, id)
 	if err != nil || !ok {
 		return err
 	}
@@ -319,7 +341,7 @@ func scanSessionVersion(row scanner, id domain.SessionID) (domain.SessionArtifac
 }
 
 func (f SessionFiles) versions(ctx context.Context, id domain.SessionID, query string, args func(memoryID string) []any) ([]domain.SessionArtifactVersion, error) {
-	store, memoryID, ok, err := f.resolve(ctx, id, false)
+	store, memoryID, ok, err := f.lookup(ctx, id)
 	if err != nil || !ok {
 		return []domain.SessionArtifactVersion{}, err
 	}
@@ -426,6 +448,10 @@ func (f SessionFiles) AppendSessionArtifactVersion(ctx context.Context, v domain
 // one session no longer uses may still be another's.
 func (f SessionFiles) CountSessionArtifactVersionsBySHA(ctx context.Context, _ domain.SessionID, sha string) (int64, error) {
 	store, err := f.Open(ctx)
+	if errors.Is(err, ErrUnavailable) {
+		// Unknown, so never report content as unused.
+		return 1, nil
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -437,7 +463,7 @@ func (f SessionFiles) CountSessionArtifactVersionsBySHA(ctx context.Context, _ d
 // DeleteSessionArtifactPathVersions removes the versions of a file the user
 // deleted and returns their hashes.
 func (f SessionFiles) DeleteSessionArtifactPathVersions(ctx context.Context, id domain.SessionID, path string) ([]string, error) {
-	store, memoryID, ok, err := f.resolve(ctx, id, false)
+	store, memoryID, ok, err := f.remove(ctx, id)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -513,7 +539,7 @@ func (s *Store) CreateSessionMemory(ctx context.Context, dataDir string, session
 // RemoveSessionArtifact forgets one path after the user deleted its file. A
 // row that still has history stays, unregistered, so the history has an owner.
 func (f SessionFiles) RemoveSessionArtifact(ctx context.Context, id domain.SessionID, path string) error {
-	store, memoryID, ok, err := f.resolve(ctx, id, false)
+	store, memoryID, ok, err := f.remove(ctx, id)
 	if err != nil || !ok {
 		return err
 	}
@@ -527,7 +553,8 @@ func (f SessionFiles) RemoveSessionArtifact(ctx context.Context, id domain.Sessi
 	for _, q := range []string{
 		`DELETE FROM memories_fts WHERE attachment_id IN (SELECT id FROM attachments WHERE memory_id = ? AND rel_path = ?)`,
 		`DELETE FROM index_state WHERE attachment_id IN (SELECT id FROM attachments WHERE memory_id = ? AND rel_path = ?) AND status <> 'ready'`,
-		`UPDATE attachments SET registered = 0, registered_at = NULL WHERE memory_id = ? AND rel_path = ?`,
+		// The file is gone, so the row names none: a file later renamed onto this path is then seen as a rename.
+		`UPDATE attachments SET registered = 0, registered_at = NULL, file_dev = 0, file_ino = 0, file_birth = 0, file_generation = 0, file_mtime = 0 WHERE memory_id = ? AND rel_path = ?`,
 		`DELETE FROM attachments WHERE memory_id = ? AND rel_path = ?
 			AND NOT EXISTS (SELECT 1 FROM attachment_versions v WHERE v.attachment_id = attachments.id)
 			AND NOT EXISTS (SELECT 1 FROM share_links l WHERE l.attachment_id = attachments.id)

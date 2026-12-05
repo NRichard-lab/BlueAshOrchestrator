@@ -45,6 +45,10 @@ const (
 // Callers surface it as MEMORIES_UNAVAILABLE; nothing is written elsewhere.
 var ErrUnavailable = errors.New("memories are unavailable")
 
+// ErrUnconfigured is the ErrUnavailable of a user who has not chosen a Memories
+// folder yet: there is no store, so there is nothing a caller could be missing.
+var ErrUnconfigured = fmt.Errorf("%w: no Memories folder has been chosen yet", ErrUnavailable)
+
 // ErrReadOnly is returned by writes to a store opened read-only.
 var ErrReadOnly = errors.New("memories store is read-only")
 

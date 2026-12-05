@@ -223,6 +223,9 @@ func (s *Service) Store(ctx context.Context) (*memories.Store, error) {
 	s.openLocked(ctx)
 	if s.store == nil {
 		status := memories.Inspect(s.cfg.Pointer)
+		if status.State == memories.StateUnconfigured {
+			return nil, memories.ErrUnconfigured
+		}
 		return nil, fmt.Errorf("%w: %s", memories.ErrUnavailable, status.Reason)
 	}
 	return s.store, nil
