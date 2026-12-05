@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -164,6 +165,11 @@ type Store struct {
 	now      func() time.Time
 	// mu serialises writes that touch both files and the catalog.
 	mu sync.Mutex
+	// closed is set when the store is closed or moved away. Other goroutines may
+	// still hold this *Store; they get ErrClosed instead of a nil handle.
+	closed    atomic.Bool
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // Home is the store's folder.
@@ -298,15 +304,37 @@ func Open(ctx context.Context, pointer PointerStore) (*Store, error) {
 	return store, nil
 }
 
-// Close releases the catalog and the lock.
+// ErrClosed is the ErrUnavailable of a store that was closed, or moved to
+// another folder, while a caller still held it.
+var ErrClosed = fmt.Errorf("%w: this Memories folder is no longer in use", ErrUnavailable)
+
+// Close releases the catalog and the lock. It waits for a write in progress,
+// and it is safe to call while other goroutines still hold the store: the
+// catalog handle stays in place and answers with an error, and writers that
+// were waiting are refused.
 func (s *Store) Close() error {
-	var err error
-	if s.db != nil {
-		err = s.db.Close()
-		s.db = nil
+	s.closed.Store(true)
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.db != nil {
+			s.closeErr = s.db.Close()
+		}
+		s.release()
+	})
+	return s.closeErr
+}
+
+// beginWrite takes the write lock. A caller that waited while the store was
+// closed or moved away is refused, so nothing is committed into a folder the
+// user was told is no longer in use. The caller unlocks s.mu when it is done.
+func (s *Store) beginWrite() error {
+	s.mu.Lock()
+	if s.closed.Load() {
+		s.mu.Unlock()
+		return ErrClosed
 	}
-	s.release()
-	return err
+	return nil
 }
 
 func (s *Store) release() {
@@ -317,6 +345,9 @@ func (s *Store) release() {
 }
 
 func (s *Store) writable() error {
+	if s.closed.Load() {
+		return ErrClosed
+	}
 	if s.readOnly {
 		return ErrReadOnly
 	}

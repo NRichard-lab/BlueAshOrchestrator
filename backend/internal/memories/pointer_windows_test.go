@@ -63,3 +63,35 @@ func TestDefaultPointerHonoursTheFileOverride(t *testing.T) {
 		t.Fatal("a relative override was accepted")
 	}
 }
+
+// A pointer value that is there but cannot be read is not "nothing chosen":
+// reporting it as that would let setup create a new, empty store and overwrite
+// the pointer to the real one.
+func TestRegistryPointerReportsAnUnreadableValueInsteadOfNothingChosen(t *testing.T) {
+	var suffix [6]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatal(err)
+	}
+	parent := `Software\MemoriesPointerTest-` + hex.EncodeToString(suffix[:])
+	pointer := registryPointer{key: parent + `\Memories`}
+	t.Cleanup(func() {
+		_ = registry.DeleteKey(registry.CURRENT_USER, pointer.key)
+		_ = registry.DeleteKey(registry.CURRENT_USER, parent)
+	})
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, pointer.key, registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The wrong type: a number where the folder path belongs.
+	if err := k.SetDWordValue("HomePath", 7); err != nil {
+		t.Fatal(err)
+	}
+	_ = k.Close()
+
+	if _, ok, err := pointer.Read(); err == nil || ok {
+		t.Fatalf("Read of a wrongly typed HomePath = ok %v, err %v; want an error", ok, err)
+	}
+	if status := Inspect(pointer); status.State != StateDamaged {
+		t.Fatalf("state = %s (%s), want damaged, never unconfigured", status.State, status.Reason)
+	}
+}

@@ -121,3 +121,59 @@ func TestEarlierSessionFilesAreMovedIntoTheStoreAndSessionsRepointed(t *testing.
 		t.Fatalf("import runs recorded = %d, want the one that copied files", len(runs))
 	}
 }
+
+// The old folders are never removed, so "is there anything under artifacts"
+// stays true for good. Once every session is across, later starts must not read
+// the app database and hash every old file again.
+func TestEarlierSessionFilesAreMovedOnce(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	old := filepath.Join(dataDir, "artifacts", "old-1")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "report.html"), []byte("<p>kept</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sessions := &fakeSessionFolders{sessions: map[domain.SessionID]domain.SessionRecord{
+		"old-1": {ID: "old-1", Metadata: domain.SessionMetadata{ArtifactDir: old}},
+	}}
+	store, err := memories.Create(ctx, memories.FilePointer{Path: filepath.Join(root, "pointer.json")}, filepath.Join(root, "Memories"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	moveSessionFilesIntoStore(ctx, store, sessions, dataDir, log)
+	if !store.LegacyImportDone(ctx, dataDir) {
+		t.Fatal("a complete move was not recorded")
+	}
+	inStore := store.SessionDir("old-1")
+	if got := sessions.sessions["old-1"].Metadata.ArtifactDir; got != inStore {
+		t.Fatalf("old-1 points at %s, want %s", got, inStore)
+	}
+
+	// The session works on in the store, and a new file appears in the old folder
+	// (nothing writes there any more; this only proves the second start does not look).
+	if err := os.WriteFile(filepath.Join(inStore, "report.html"), []byte("<p>edited in the store</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "late.html"), []byte("late"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := store.ImportRuns(ctx)
+
+	moveSessionFilesIntoStore(ctx, store, sessions, dataDir, log)
+
+	if after, _ := store.ImportRuns(ctx); len(after) != len(runs) {
+		t.Fatalf("the second start ran the import again: %d runs before, %d after", len(runs), len(after))
+	}
+	if _, err := os.Stat(filepath.Join(inStore, "late.html")); err == nil {
+		t.Fatal("the second start copied from the old folder again")
+	}
+	if data, err := os.ReadFile(filepath.Join(inStore, "report.html")); err != nil || string(data) != "<p>edited in the store</p>" {
+		t.Fatalf("the session's file in the store = %q, %v", data, err)
+	}
+}

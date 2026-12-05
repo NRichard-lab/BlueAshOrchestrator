@@ -2,7 +2,11 @@
 
 package memories
 
-import "golang.org/x/sys/unix"
+import (
+	"path/filepath"
+
+	"golang.org/x/sys/unix"
+)
 
 func removableDrive(string) bool { return false }
 
@@ -14,3 +18,6 @@ func freeBytes(path string) (uint64, bool) {
 	}
 	return uint64(st.Bavail) * uint64(st.Bsize), true //nolint:gosec,unconvert // the field types differ by platform; block counts are non-negative
 }
+
+// resolveLinks returns where an existing path really is.
+func resolveLinks(path string) (string, error) { return filepath.EvalSymlinks(path) }

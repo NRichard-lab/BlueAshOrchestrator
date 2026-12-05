@@ -1,6 +1,7 @@
 package memories
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -52,10 +53,12 @@ type LegacySession struct {
 
 // LegacyArtifact is a session_artifacts row.
 type LegacyArtifact struct {
-	ID            string
-	SessionID     string
-	Path          string
-	Registered    bool
+	ID         string
+	SessionID  string
+	Path       string
+	Registered bool
+	// RegisteredAt is when the agent marked the file as a deliverable; zero when it never did.
+	RegisteredAt  time.Time
 	PreviousPaths []string
 	CreatedAt     time.Time
 }
@@ -147,8 +150,14 @@ func (s *Store) ImportArtifacts(ctx context.Context, opts ImportOptions) (Import
 	catalog := opts.Catalog
 	if catalog == nil {
 		read, err := ReadLegacyCatalog(ctx, report.SourceDir)
+		if err != nil && opts.Quiet && !errors.Is(err, fs.ErrNotExist) {
+			// The database is there but could not be read just now. Importing without it
+			// would file every session under Recovered for good, so the automatic run
+			// stops and the next start tries again.
+			return report, fmt.Errorf("read the app database: %w", err)
+		}
 		if err != nil {
-			// A lost or unreadable database must not cost the files.
+			// A lost database, or a run the user asked for, must not cost the files.
 			read = &LegacyCatalog{Sessions: map[string]LegacySession{}, Note: "app database not readable (" + err.Error() + "); importing files only"}
 		}
 		catalog = read
@@ -159,7 +168,7 @@ func (s *Store) ImportArtifacts(ctx context.Context, opts ImportOptions) (Import
 		return report, err
 	}
 
-	dirs, err := legacySessionDirs(report.SourceDir, catalog)
+	dirs, err := legacySessionDirs(report.SourceDir, catalog, s.home)
 	if err != nil {
 		return s.finishImport(ctx, report, err)
 	}
@@ -247,6 +256,13 @@ func (s *Store) importSession(ctx context.Context, report *ImportReport, catalog
 	}
 	mem, err := s.Memory(ctx, in.ID)
 	if errors.Is(err, ErrNotFound) {
+		// Emptied from the trash: the user deleted it for good. The source folder is
+		// still there, and importing it again would undo that.
+		if _, emptied, metaErr := s.Meta(ctx, emptiedKey(in.ID)); metaErr != nil {
+			return metaErr
+		} else if emptied {
+			return nil
+		}
 		if mem, err = s.CreateMemory(ctx, in); err != nil {
 			return err
 		}
@@ -350,7 +366,17 @@ func (s *Store) importSession(ctx context.Context, report *ImportReport, catalog
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE attachments SET previous_paths = ?, registered = ? WHERE id = ?`, string(previous), boolInt(!known || legacy.Registered), a.ID)
+		// A session's view decides what is a deliverable from registered_at alone, so
+		// the time the agent marked the file comes across, not just the fact.
+		var registeredAt any
+		if !known || legacy.Registered {
+			at := legacy.RegisteredAt
+			if at.IsZero() {
+				at = cmp.Or(legacy.CreatedAt, s.now())
+			}
+			registeredAt = stamp(at)
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE attachments SET previous_paths = ?, registered = ?, registered_at = ? WHERE id = ?`, string(previous), boolInt(!known || legacy.Registered), registeredAt, a.ID)
 		if err == nil {
 			_, err = tx.ExecContext(ctx, `INSERT INTO legacy_artifact_map (source_store_id, session_id, legacy_path, legacy_artifact_id, attachment_id, source_sha256, imported_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -386,7 +412,9 @@ func (s *Store) importSession(ctx context.Context, report *ImportReport, catalog
 				return nil
 			}
 			defer func() { _ = f.Close() }()
-			s.mu.Lock()
+			if err := s.beginWrite(); err != nil {
+				return err
+			}
 			staged, err := s.stage(f)
 			if err == nil && staged.sum != d.Name() {
 				s.discard(staged)
@@ -513,7 +541,13 @@ func (s *Store) ImportRuns(ctx context.Context) ([]ImportReport, error) {
 // ---- reading the source
 
 // legacySessionDirs maps each session with an artifact folder to that folder.
-func legacySessionDirs(dataDir string, catalog *LegacyCatalog) (map[string]string, error) {
+//
+// A session that was already moved records its folder in the store. That folder
+// is where the files went, not where they came from: the legacy folder stays
+// the source, or every later run would read the store as if it were the old
+// layout, look for version content that was never kept there, and report it
+// missing.
+func legacySessionDirs(dataDir string, catalog *LegacyCatalog, home string) (map[string]string, error) {
 	dirs := map[string]string{}
 	entries, err := os.ReadDir(filepath.Join(dataDir, legacyArtifactsDir))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -526,7 +560,7 @@ func legacySessionDirs(dataDir string, catalog *LegacyCatalog) (map[string]strin
 	}
 	// A session may record a folder somewhere else.
 	for id, session := range catalog.Sessions {
-		if session.ArtifactDir == "" {
+		if session.ArtifactDir == "" || inStore(session.ArtifactDir, home) {
 			continue
 		}
 		if info, err := os.Stat(session.ArtifactDir); err == nil && info.IsDir() {
@@ -604,22 +638,21 @@ func legacyTitle(s LegacySession) string {
 
 // ReadLegacyCatalog reads what the app database under dataDir knows about
 // artifacts. It reads a private copy of the database, so the source is never
-// opened for writing, checkpointed or given new sidecar files.
+// opened for writing, checkpointed or given new sidecar files. The copy is
+// made inside the data directory, where app state belongs, and is removed
+// before this returns.
 func ReadLegacyCatalog(ctx context.Context, dataDir string) (*LegacyCatalog, error) {
 	source := filepath.Join(dataDir, "ao.db")
 	if _, err := os.Stat(source); err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp("", "memories-import-*")
+	tmp, err := os.MkdirTemp(dataDir, "memories-import-*")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	for _, suffix := range []string{"", "-wal"} {
-		// The database file must be there; its write-ahead log is there only while one exists.
-		if err := copyFile(source+suffix, filepath.Join(tmp, "ao.db"+suffix)); err != nil && (suffix == "" || !errors.Is(err, fs.ErrNotExist)) {
-			return nil, err
-		}
+	if err := snapshotDatabase(ctx, source, filepath.Join(tmp, "ao.db")); err != nil {
+		return nil, err
 	}
 	file := url.URL{Path: filepath.Join(tmp, "ao.db")}
 	db, err := sql.Open("sqlite", "file:"+file.EscapedPath()+"?_pragma=busy_timeout(5000)")
@@ -660,15 +693,18 @@ func ReadLegacyCatalog(ctx context.Context, dataDir string) (*LegacyCatalog, err
 }
 
 const (
-	legacyArtifactColumns = `id, session_id, path, registered_at IS NOT NULL, previous_paths, created_at`
+	legacyArtifactColumns = `id, session_id, path, COALESCE(CAST(registered_at AS TEXT), ''), previous_paths, created_at`
 	legacyVersionColumns  = `session_id, path, version, sha256, size, content_type, mtime, created_at, source, harness, restored_from`
 )
 
 func scanLegacyArtifact(rows *sql.Rows) (LegacyArtifact, error) {
 	var a LegacyArtifact
-	var previous, created string
-	if err := rows.Scan(&a.ID, &a.SessionID, &a.Path, &a.Registered, &previous, &created); err != nil {
+	var registered, previous, created string
+	if err := rows.Scan(&a.ID, &a.SessionID, &a.Path, &registered, &previous, &created); err != nil {
 		return a, err
+	}
+	if a.Registered = registered != ""; a.Registered {
+		a.RegisteredAt = parseStamp(registered)
 	}
 	// Earlier names are a convenience for links; a row whose list cannot be read still imports.
 	_ = json.Unmarshal([]byte(previous), &a.PreviousPaths)
@@ -685,6 +721,86 @@ func scanLegacyVersion(rows *sql.Rows) (LegacyVersion, error) {
 	}
 	v.ModTime, v.CreatedAt = time.Unix(0, mtime).UTC(), parseStamp(created)
 	return v, nil
+}
+
+// errDatabaseBusy reports that the app database kept changing while it was copied.
+var errDatabaseBusy = errors.New("the app database kept changing while it was being copied")
+
+// snapshotDatabase copies a SQLite database and its write-ahead log while
+// nothing writes to them. The daemon may be writing the source, and a copy
+// taken across a write is torn. Opening the source to ask SQLite for a snapshot
+// would change its sidecar files, which this code promises not to do, so the
+// copy is checked instead: it counts only when the source files have the same
+// size and time before and after, and it is retried otherwise.
+func snapshotDatabase(ctx context.Context, source, dst string) error {
+	files := []string{"", "-wal"}
+	state := func() string {
+		var b strings.Builder
+		for _, suffix := range files {
+			if info, err := os.Stat(source + suffix); err == nil {
+				fmt.Fprintf(&b, "%s:%d:%d;", suffix, info.Size(), info.ModTime().UnixNano())
+			} else {
+				fmt.Fprintf(&b, "%s:none;", suffix)
+			}
+		}
+		return b.String()
+	}
+	for attempt := 0; attempt < 8; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		for _, suffix := range files {
+			_ = os.Remove(dst + suffix)
+		}
+		before := state()
+		copied := true
+		for _, suffix := range files {
+			// The database file must be there; its write-ahead log is there only while one exists.
+			if err := copyFile(source+suffix, dst+suffix); err != nil {
+				if suffix == "" || !errors.Is(err, fs.ErrNotExist) {
+					if errors.Is(err, fs.ErrNotExist) {
+						return err
+					}
+					copied = false
+				}
+			}
+		}
+		if copied && state() == before {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(50*(attempt+1)) * time.Millisecond):
+		}
+	}
+	return errDatabaseBusy
+}
+
+// inStore reports whether dir is the store's home or inside it.
+func inStore(dir, home string) bool {
+	return home != "" && (samePath(dir, home) || within(dir, home))
+}
+
+// emptiedKey names the store_meta entry left when a memory is emptied from the
+// trash, so an import does not bring it back.
+func emptiedKey(memoryID string) string { return "emptied:" + memoryID }
+
+// legacyImportKey names the store_meta entry that records a finished automatic
+// import of one data directory.
+func legacyImportKey(dataDir string) string { return "legacy_import:" + LegacySourceID(dataDir) }
+
+// LegacyImportDone reports whether the files an earlier version kept under
+// dataDir were all brought into this store.
+func (s *Store) LegacyImportDone(ctx context.Context, dataDir string) bool {
+	value, ok, err := s.Meta(ctx, legacyImportKey(dataDir))
+	return err == nil && ok && value == "complete"
+}
+
+// MarkLegacyImportDone records that nothing is left to bring in from dataDir,
+// so later starts do not read the app database and every old folder again.
+func (s *Store) MarkLegacyImportDone(ctx context.Context, dataDir string) error {
+	return s.SetMeta(ctx, legacyImportKey(dataDir), "complete")
 }
 
 func copyFile(src, dst string) error {
@@ -717,7 +833,7 @@ func (s *Store) ImportSession(ctx context.Context, dataDir, sessionID string, ca
 		catalog = &LegacyCatalog{Sessions: map[string]LegacySession{}}
 	}
 	dir := filepath.Join(report.SourceDir, legacyArtifactsDir, sessionID)
-	if recorded := catalog.Sessions[sessionID].ArtifactDir; recorded != "" {
+	if recorded := catalog.Sessions[sessionID].ArtifactDir; recorded != "" && !inStore(recorded, s.home) {
 		dir = recorded
 	}
 	files, err := legacyFiles(ctx, dir)

@@ -89,6 +89,8 @@ func (c *MemoriesController) fail(w http.ResponseWriter, r *http.Request, err er
 		envelope.WriteAPIError(w, r, http.StatusServiceUnavailable, "unavailable", "MEMORIES_UNAVAILABLE", err.Error(), nil)
 	case errors.Is(err, memories.ErrNotFound), errors.Is(err, os.ErrNotExist):
 		envelope.WriteAPIError(w, r, http.StatusNotFound, "not_found", "MEMORY_NOT_FOUND", err.Error(), nil)
+	case errors.Is(err, memories.ErrNameTaken):
+		envelope.WriteAPIError(w, r, http.StatusConflict, "conflict", "MEMORY_NAME_TAKEN", err.Error(), nil)
 	case errors.Is(err, memories.ErrConflict):
 		envelope.WriteAPIError(w, r, http.StatusConflict, "conflict", "MEMORY_CHANGED", err.Error(), nil)
 	case errors.Is(err, memories.ErrReadOnly):

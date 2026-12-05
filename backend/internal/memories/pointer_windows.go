@@ -31,11 +31,17 @@ func (r registryPointer) Read() (Pointer, bool, error) {
 	}
 	defer func() { _ = k.Close() }()
 	home, _, err := k.GetStringValue("HomePath")
-	if errors.Is(err, registry.ErrNotExist) || strings.TrimSpace(home) == "" {
+	if errors.Is(err, registry.ErrNotExist) {
 		return Pointer{}, false, nil
 	}
+	// A value that is there but cannot be read (the wrong type, no access) is not
+	// "nothing chosen". Reporting it as that would let setup make a new, empty
+	// store and overwrite the pointer to the real one.
 	if err != nil {
 		return Pointer{}, false, fmt.Errorf("read memories pointer %s: %w", r.Location(), err)
+	}
+	if strings.TrimSpace(home) == "" {
+		return Pointer{}, false, nil
 	}
 	id, _, err := k.GetStringValue("StoreId")
 	if err != nil && !errors.Is(err, registry.ErrNotExist) {

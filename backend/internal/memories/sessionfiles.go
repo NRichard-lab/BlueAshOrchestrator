@@ -141,7 +141,9 @@ func (f SessionFiles) AddSessionArtifacts(ctx context.Context, id domain.Session
 	if err != nil || !ok {
 		return nil, false, err
 	}
-	store.mu.Lock()
+	if err := store.beginWrite(); err != nil {
+		return nil, false, err
+	}
 	defer store.mu.Unlock()
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -170,12 +172,16 @@ func (f SessionFiles) AddSessionArtifacts(ctx context.Context, id domain.Session
 }
 
 // insertSessionFile adds a tracked row for a path that has none. A row tracked
-// before registration starts unregistered.
+// before registration starts unregistered. A path whose file the user removed
+// earlier gets its row back, with the history that row kept.
 func insertSessionFile(ctx context.Context, tx *sql.Tx, memoryID, id, rel string, file domain.FileIdentity, createdAt time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO attachments
 		(id, memory_id, rel_path, is_bundle, kind, content_type, size, sha256, mtime_ns, registered, tracked, file_dev, file_ino, file_birth, file_generation, file_mtime, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, 0, '', 0, 0, 1, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (memory_id, rel_path) DO NOTHING`,
+		ON CONFLICT (memory_id, rel_path) DO UPDATE SET deleted_at = NULL, tracked = 1,
+			file_dev = excluded.file_dev, file_ino = excluded.file_ino, file_birth = excluded.file_birth,
+			file_generation = excluded.file_generation, file_mtime = excluded.file_mtime
+			WHERE attachments.deleted_at IS NOT NULL`,
 		id, memoryID, rel, boolInt(inBundle(rel)), kindOf(rel), contentTypeOf(rel),
 		int64(file.Dev), int64(file.Ino), file.Birth, int64(file.Generation), file.ModTime, stamp(createdAt)) //nolint:gosec // see scanSessionFile
 	return err
@@ -210,7 +216,9 @@ func (f SessionFiles) ApplySessionArtifactChanges(ctx context.Context, id domain
 	if err != nil || !ok {
 		return nil, err
 	}
-	store.mu.Lock()
+	if err := store.beginWrite(); err != nil {
+		return nil, err
+	}
 	defer store.mu.Unlock()
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -385,7 +393,9 @@ func (f SessionFiles) AppendSessionArtifactVersion(ctx context.Context, v domain
 	if !ok {
 		return domain.SessionArtifactVersion{}, nil, fmt.Errorf("%s %q: %w", v.SessionID, v.Path, ErrNotFound)
 	}
-	store.mu.Lock()
+	if err := store.beginWrite(); err != nil {
+		return domain.SessionArtifactVersion{}, nil, err
+	}
 	defer store.mu.Unlock()
 	mem, err := store.memoryRow(ctx, memoryID)
 	if err != nil {
@@ -467,7 +477,9 @@ func (f SessionFiles) DeleteSessionArtifactPathVersions(ctx context.Context, id 
 	if err != nil || !ok {
 		return nil, err
 	}
-	store.mu.Lock()
+	if err := store.beginWrite(); err != nil {
+		return nil, err
+	}
 	defer store.mu.Unlock()
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -543,7 +555,9 @@ func (f SessionFiles) RemoveSessionArtifact(ctx context.Context, id domain.Sessi
 	if err != nil || !ok {
 		return err
 	}
-	store.mu.Lock()
+	if err := store.beginWrite(); err != nil {
+		return err
+	}
 	defer store.mu.Unlock()
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -553,8 +567,11 @@ func (f SessionFiles) RemoveSessionArtifact(ctx context.Context, id domain.Sessi
 	for _, q := range []string{
 		`DELETE FROM memories_fts WHERE attachment_id IN (SELECT id FROM attachments WHERE memory_id = ? AND rel_path = ?)`,
 		`DELETE FROM index_state WHERE attachment_id IN (SELECT id FROM attachments WHERE memory_id = ? AND rel_path = ?) AND status <> 'ready'`,
-		// The file is gone, so the row names none: a file later renamed onto this path is then seen as a rename.
-		`UPDATE attachments SET registered = 0, registered_at = NULL, file_dev = 0, file_ino = 0, file_birth = 0, file_generation = 0, file_mtime = 0 WHERE memory_id = ? AND rel_path = ?`,
+		// The user removed the file. A row that owns history stays only to own it: it
+		// names no file and is no longer one of the session's files, so a file later
+		// renamed onto this path is a rename, and takes the path with its own history.
+		`UPDATE attachments SET registered = 0, registered_at = NULL, file_dev = 0, file_ino = 0, file_birth = 0, file_generation = 0, file_mtime = 0,
+			deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP) WHERE memory_id = ? AND rel_path = ?`,
 		`DELETE FROM attachments WHERE memory_id = ? AND rel_path = ?
 			AND NOT EXISTS (SELECT 1 FROM attachment_versions v WHERE v.attachment_id = attachments.id)
 			AND NOT EXISTS (SELECT 1 FROM share_links l WHERE l.attachment_id = attachments.id)

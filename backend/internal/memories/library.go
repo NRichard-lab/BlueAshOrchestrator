@@ -54,6 +54,9 @@ const maxPreviousPaths = 20
 // ErrConflict reports an edit made against content that has since changed.
 var ErrConflict = errors.New("the file changed since it was read")
 
+// ErrNameTaken is returned when a rename would land on something already there.
+var ErrNameTaken = errors.New("that name is taken")
+
 // ErrVerify reports stored bytes that do not match their recorded hash.
 var ErrVerify = errors.New("stored content does not match its hash")
 
@@ -180,7 +183,9 @@ func (s *Store) CreateMemory(ctx context.Context, in NewMemory) (Memory, error) 
 	if created.IsZero() {
 		created = now
 	}
-	s.mu.Lock()
+	if err := s.beginWrite(); err != nil {
+		return Memory{}, err
+	}
 	defer s.mu.Unlock()
 	_, err := s.db.ExecContext(ctx, `INSERT INTO memories
 		(id, scope_kind, scope_id, title, note, origin_kind, origin_session_id, origin_turn_id, origin_harness, created_at, updated_at, folder)
@@ -207,7 +212,9 @@ func (s *Store) AddFile(ctx context.Context, memoryID string, in FileInput) (Att
 	if source == "" {
 		source = SourceUser
 	}
-	s.mu.Lock()
+	if err := s.beginWrite(); err != nil {
+		return Attachment{}, err
+	}
 	defer s.mu.Unlock()
 	mem, err := s.memoryRow(ctx, memoryID)
 	if err != nil {
@@ -421,7 +428,9 @@ func (s *Store) Rename(ctx context.Context, attachmentID, newRel string) (Attach
 	if err != nil {
 		return Attachment{}, err
 	}
-	s.mu.Lock()
+	if err := s.beginWrite(); err != nil {
+		return Attachment{}, err
+	}
 	defer s.mu.Unlock()
 	a, err := s.attachmentByID(ctx, attachmentID)
 	if err != nil {
@@ -431,7 +440,7 @@ func (s *Store) Rename(ctx context.Context, attachmentID, newRel string) (Attach
 		return a, nil
 	}
 	if _, err := s.attachmentAt(ctx, a.MemoryID, rel); err == nil {
-		return Attachment{}, fmt.Errorf("%s already exists in this memory", rel)
+		return Attachment{}, fmt.Errorf("%w: %s already exists in this memory", ErrNameTaken, rel)
 	}
 	mem, err := s.memoryRow(ctx, a.MemoryID)
 	if err != nil {
@@ -439,6 +448,19 @@ func (s *Store) Rename(ctx context.Context, attachmentID, newRel string) (Attach
 	}
 	dir := s.memoryDir(mem)
 	from, to := filepath.Join(dir, filepath.FromSlash(a.RelPath)), filepath.Join(dir, filepath.FromSlash(rel))
+	// The catalog is not the whole truth about the folder: the user may have
+	// dropped a file there that has not been scanned yet, and on a volume that
+	// ignores case another tracked file can answer to this name. A rename replaces
+	// whatever is at the target, with no version kept, so anything there refuses
+	// it. The file itself under a different case is the one exception.
+	if target, err := os.Lstat(to); err == nil {
+		source, statErr := os.Stat(from)
+		if statErr != nil || !os.SameFile(source, target) {
+			return Attachment{}, fmt.Errorf("%w: a file named %s is already in this memory's folder", ErrNameTaken, rel)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return Attachment{}, err
+	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return Attachment{}, err
 	}
@@ -547,7 +569,9 @@ func (s *Store) Rescan(ctx context.Context, memoryID string) error {
 		}
 		if moved, ok := goneBySum[sum]; ok {
 			delete(goneBySum, sum)
-			s.mu.Lock()
+			if err := s.beginWrite(); err != nil {
+				return err
+			}
 			err := s.recordRename(ctx, moved, rel)
 			s.mu.Unlock()
 			if err != nil {
@@ -708,7 +732,9 @@ func (s *Store) UpdateMemory(ctx context.Context, id string, title, note *string
 	if err := s.writable(); err != nil {
 		return Memory{}, err
 	}
-	s.mu.Lock()
+	if err := s.beginWrite(); err != nil {
+		return Memory{}, err
+	}
 	defer s.mu.Unlock()
 	m, err := s.memoryRow(ctx, id)
 	if err != nil {

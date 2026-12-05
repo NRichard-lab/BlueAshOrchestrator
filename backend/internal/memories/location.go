@@ -138,21 +138,48 @@ func ValidateHome(path string, reserved []Reserved) error {
 	if filepath.Dir(home) == home {
 		return fmt.Errorf("%w: %s is the root of a drive", ErrReservedLocation, home)
 	}
+	// Compare where the folders really are. A junction or symlink anywhere above
+	// the chosen folder can put it inside the install folder, the data directory
+	// or the temp folder while its name says otherwise.
+	actual := physicalPath(home)
+	if filepath.Dir(actual) == actual {
+		return fmt.Errorf("%w: %s is the root of a drive", ErrReservedLocation, actual)
+	}
 	for _, r := range reserved {
 		if strings.TrimSpace(r.Path) == "" {
 			continue
 		}
-		other := filepath.Clean(r.Path)
+		other := physicalPath(filepath.Clean(r.Path))
 		switch {
-		case samePath(home, other):
+		case samePath(actual, other):
 			return fmt.Errorf("%w: %s is %s", ErrReservedLocation, home, r.What)
-		case within(home, other):
+		case within(actual, other):
 			return fmt.Errorf("%w: %s is inside %s (%s)", ErrReservedLocation, home, r.What, other)
-		case within(other, home):
+		case within(other, actual):
 			return fmt.Errorf("%w: %s contains %s (%s)", ErrReservedLocation, home, r.What, other)
 		}
 	}
 	return nil
+}
+
+// physicalPath resolves the links in path. A folder that does not exist yet has
+// no links of its own, so the nearest ancestor that exists is resolved and the
+// rest of the path is kept beneath it. A path that cannot be resolved at all is
+// returned cleaned: the comparison is then by name, as it was.
+func physicalPath(path string) string {
+	path = filepath.Clean(path)
+	rest := ""
+	for dir := path; ; {
+		if resolved, err := resolveLinks(dir); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+		dir = parent
+	}
 }
 
 // LocationWarnings lists reasons the user should confirm a home before using

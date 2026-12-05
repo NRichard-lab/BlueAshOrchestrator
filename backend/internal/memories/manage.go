@@ -21,7 +21,9 @@ func (s *Store) Delete(ctx context.Context, memoryID string) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
-	s.mu.Lock()
+	if err := s.beginWrite(); err != nil {
+		return err
+	}
 	defer s.mu.Unlock()
 	m, err := s.memoryRow(ctx, memoryID)
 	if err != nil {
@@ -64,7 +66,9 @@ func (s *Store) Undelete(ctx context.Context, memoryID string) (Memory, error) {
 	if err := s.writable(); err != nil {
 		return Memory{}, err
 	}
-	s.mu.Lock()
+	if err := s.beginWrite(); err != nil {
+		return Memory{}, err
+	}
 	m, err := s.memoryRow(ctx, memoryID)
 	if err != nil {
 		s.mu.Unlock()
@@ -100,7 +104,9 @@ func (s *Store) Undelete(ctx context.Context, memoryID string) (Memory, error) {
 		return Memory{}, err
 	}
 	// Bring back whatever the folder is missing from stored versions, and reindex.
-	s.mu.Lock()
+	if err := s.beginWrite(); err != nil {
+		return Memory{}, err
+	}
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -129,12 +135,16 @@ func (s *Store) EmptyTrash(ctx context.Context) (int, error) {
 	if err := s.writable(); err != nil {
 		return 0, err
 	}
+	if err := s.beginWrite(); err != nil {
+		return 0, err
+	}
+	defer s.mu.Unlock()
+	// Read under the lock: a memory restored while this call waited is no longer
+	// in the trash, and must not be destroyed from an earlier list.
 	trashed, err := s.List(ctx, ListFilter{OnlyDeleted: true})
 	if err != nil {
 		return 0, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	removed := 0
 	for _, m := range trashed {
 		var trashName string
@@ -161,6 +171,12 @@ func (s *Store) EmptyTrash(ctx context.Context) (int, error) {
 				_ = tx.Rollback()
 				return removed, err
 			}
+		}
+		// Remember that it was deleted for good, so an import of the folder it came
+		// from does not bring it back.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO store_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, emptiedKey(m.ID), stamp(s.now())); err != nil {
+			_ = tx.Rollback()
+			return removed, err
 		}
 		var unused []string
 		for _, sum := range sums {
@@ -500,7 +516,7 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 		return Status{}, err
 	}
 	target, _ := CleanHome(newPath)
-	if samePath(target, s.home) || within(target, s.home) || within(s.home, target) {
+	if from, to := physicalPath(s.home), physicalPath(target); samePath(to, from) || within(to, from) || within(from, to) {
 		return Status{}, fmt.Errorf("%w: the new folder must be separate from the current one", ErrReservedLocation)
 	}
 	if entries, err := os.ReadDir(target); err == nil && len(entries) > 0 {
@@ -508,7 +524,9 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Status{}, err
 	}
-	s.mu.Lock()
+	if err := s.beginWrite(); err != nil {
+		return Status{}, err
+	}
 	defer s.mu.Unlock()
 	// Fold the write-ahead log into the catalog file so the copy is one consistent file.
 	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
@@ -581,6 +599,9 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 	if err := pointer.Write(Pointer{HomePath: target, StoreID: s.marker.StoreID}); err != nil {
 		return Status{}, err
 	}
+	// This folder is the old one now. Writers that waited behind the move are
+	// refused instead of committing into it after it was copied.
+	s.closed.Store(true)
 	return Inspect(pointer), nil
 }
 

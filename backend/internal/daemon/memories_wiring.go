@@ -75,9 +75,16 @@ type sessionFolderStore interface {
 // pointed at its folder in the store. A session whose copy did not complete
 // keeps its old folder, read-only, and is tried again at the next start. The old
 // folders are left exactly as they are.
+//
+// Once every session is across, the store records it and later starts do
+// nothing here: the old folders stay on disk for good, and reading the app
+// database and hashing each of them again at every start would be the cost.
 func moveSessionFilesIntoStore(ctx context.Context, store *memories.Store, sessions sessionFolderStore, dataDir string, log *slog.Logger) {
 	legacyRoot := filepath.Join(dataDir, "artifacts")
 	if entries, err := os.ReadDir(legacyRoot); err != nil || len(entries) == 0 {
+		return
+	}
+	if store.LegacyImportDone(ctx, dataDir) {
 		return
 	}
 	report, err := store.ImportArtifacts(ctx, memories.ImportOptions{DataDir: dataDir, Quiet: true})
@@ -94,7 +101,7 @@ func moveSessionFilesIntoStore(ctx context.Context, store *memories.Store, sessi
 		log.Warn("memories: sessions not repointed to the store", "err", err)
 		return
 	}
-	repointed := 0
+	repointed, pending := 0, len(report.Failures)
 	for _, rec := range all {
 		dir := rec.Metadata.ArtifactDir
 		rel, relErr := filepath.Rel(legacyRoot, dir)
@@ -103,9 +110,15 @@ func moveSessionFilesIntoStore(ctx context.Context, store *memories.Store, sessi
 		}
 		if _, err := sessions.UpdateSessionArtifactOutput(ctx, rec.ID, store.SessionDir(string(rec.ID)), rec.OutputType); err != nil {
 			log.Warn("memories: session not repointed to the store", "session", rec.ID, "err", err)
+			pending++
 			continue
 		}
 		repointed++
+	}
+	if pending == 0 && report.Status == "complete" {
+		if err := store.MarkLegacyImportDone(ctx, dataDir); err != nil {
+			log.Warn("memories: could not record that earlier session files are all moved", "err", err)
+		}
 	}
 	if report.FilesImported > 0 || repointed > 0 || len(report.Failures) > 0 {
 		log.Info("memories: earlier session files moved into the store", "files", report.FilesImported, "versions", report.VersionsImported,
