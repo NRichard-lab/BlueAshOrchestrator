@@ -10,7 +10,7 @@
 		"installerArtifactName": "Agent Orchestrator Setup ${version}.${ext}",
 		"windowsAssetName": "agent-orchestrator-win32-x64.exe",
 		"windowsInstallDirName": "Agent Orchestrator",
-		"memoriesDirName": "Orchestrator",
+		"memoriesDirName": "Orchestrator.inc",
 		"updaterCacheDirName": "agent-orchestrator-updater",
 		"stateDirName": ".ao",
 		"defaultPort": 3001,

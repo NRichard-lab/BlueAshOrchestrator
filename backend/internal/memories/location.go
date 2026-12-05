@@ -52,6 +52,20 @@ type Reserved struct {
 	Path string
 }
 
+// DirNameEnv overrides the product folder name used for the default home and
+// the per-user pointer. The desktop app sets it for isolated test installs, so
+// a test build can never open or re-point the installed product's store.
+const DirNameEnv = "AO_MEMORIES_DIR_NAME"
+
+// DirName is this product's folder name for the Memories home and pointer.
+func DirName() string {
+	name := strings.TrimSpace(os.Getenv(DirNameEnv))
+	if name == "" || len(name) > 64 || strings.ContainsAny(name, `\/:*?"<>|`) || strings.Trim(name, ". ") != name {
+		return brand.MemoriesDirName
+	}
+	return name
+}
+
 // DefaultHome is the suggested Memories home for this user. It is only a
 // suggestion: nothing is created there until the user chooses it.
 func DefaultHome() (string, error) {
@@ -65,13 +79,13 @@ func DefaultHome() (string, error) {
 			}
 			base = filepath.Join(home, "AppData", "Local")
 		}
-		return filepath.Join(base, brand.MemoriesDirName, "Memories"), nil
+		return filepath.Join(base, DirName(), "Memories"), nil
 	case "darwin":
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("memories default home: %w", err)
 		}
-		return filepath.Join(home, "Library", "Application Support", brand.MemoriesDirName, "Memories"), nil
+		return filepath.Join(home, "Library", "Application Support", DirName(), "Memories"), nil
 	default:
 		base := os.Getenv("XDG_DATA_HOME")
 		if base == "" {
@@ -81,7 +95,7 @@ func DefaultHome() (string, error) {
 			}
 			base = filepath.Join(home, ".local", "share")
 		}
-		return filepath.Join(base, strings.ToLower(brand.MemoriesDirName), "memories"), nil
+		return filepath.Join(base, strings.ToLower(DirName()), "memories"), nil
 	}
 }
 

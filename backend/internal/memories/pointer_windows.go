@@ -8,8 +8,6 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
-
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // The pointer is a per-user registry key. The NSIS uninstaller deletes only its
@@ -18,7 +16,7 @@ import (
 type registryPointer struct{ key string }
 
 func platformPointerStore() (PointerStore, error) {
-	return registryPointer{key: `Software\` + brand.MemoriesDirName + `\Memories`}, nil
+	return registryPointer{key: `Software\` + DirName() + `\Memories`}, nil
 }
 
 func (r registryPointer) Location() string { return `HKEY_CURRENT_USER\` + r.key }
@@ -44,6 +42,32 @@ func (r registryPointer) Read() (Pointer, bool, error) {
 		return Pointer{}, false, fmt.Errorf("read memories pointer %s: %w", r.Location(), err)
 	}
 	return Pointer{HomePath: home, StoreID: id}, true, nil
+}
+
+// SetupChoice is the folder the user picked on the installer's Memories page.
+// The installer cannot create a store (that needs the app), so it records the
+// choice here and the app acts on it at its next start.
+func (r registryPointer) SetupChoice() (string, bool) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, r.key, registry.QUERY_VALUE)
+	if err != nil {
+		return "", false
+	}
+	defer k.Close()
+	path, _, err := k.GetStringValue("SetupChoice")
+	return path, err == nil && strings.TrimSpace(path) != ""
+}
+
+// ClearSetupChoice forgets the installer's choice once it has been acted on.
+func (r registryPointer) ClearSetupChoice() error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, r.key, registry.SET_VALUE)
+	if err != nil {
+		return nil //nolint:nilerr // no key means no choice to clear
+	}
+	defer k.Close()
+	if err := k.DeleteValue("SetupChoice"); err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (r registryPointer) Write(p Pointer) error {

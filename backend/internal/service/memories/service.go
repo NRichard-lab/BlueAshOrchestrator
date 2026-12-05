@@ -130,6 +130,7 @@ func (s *Service) openLocked(ctx context.Context) {
 	if s.store != nil || s.closed {
 		return
 	}
+	s.adoptSetupChoiceLocked(ctx)
 	if memories.Inspect(s.cfg.Pointer).State != memories.StateReady {
 		return
 	}
@@ -143,6 +144,42 @@ func (s *Service) openLocked(ctx context.Context) {
 	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err == nil && !store.ReadOnly() {
 		go s.startEngine(context.WithoutCancel(ctx), false)
 	}
+}
+
+// adoptSetupChoiceLocked acts on the folder the user chose on the installer's
+// Memories page: an existing store there is adopted, otherwise a new one is
+// created. That choice was explicit, so this is not an implicit creation; it
+// applies only while no store is configured, and is forgotten once handled so
+// a store the user later deletes is never recreated.
+func (s *Service) adoptSetupChoiceLocked(ctx context.Context) {
+	chooser, ok := s.cfg.Pointer.(memories.SetupChooser)
+	if !ok {
+		return
+	}
+	path, ok := chooser.SetupChoice()
+	if !ok {
+		return
+	}
+	if memories.Inspect(s.cfg.Pointer).State != memories.StateUnconfigured {
+		_ = chooser.ClearSetupChoice()
+		return
+	}
+	var err error
+	if _, markerErr := memories.ReadMarker(path); markerErr == nil {
+		_, err = memories.Locate(s.cfg.Pointer, path, s.cfg.Reserved)
+	} else {
+		var store *memories.Store
+		if store, err = memories.Create(ctx, s.cfg.Pointer, path, s.cfg.Reserved); err == nil {
+			_ = store.Close()
+		}
+	}
+	if err != nil {
+		// Left unconfigured: the app asks again instead of guessing another folder.
+		s.log.Warn("memories folder chosen during setup could not be used", "path", path, "err", err)
+	} else {
+		s.log.Info("memories folder chosen during setup is in use", "path", path)
+	}
+	_ = chooser.ClearSetupChoice()
 }
 
 // Close stops the engine and closes the store.

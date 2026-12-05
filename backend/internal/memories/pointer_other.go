@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // Outside Windows the pointer is a small per-user config file. It is not in the
@@ -21,11 +19,11 @@ func platformPointerStore() (PointerStore, error) {
 		return nil, fmt.Errorf("memories pointer: %w", err)
 	}
 	if runtime.GOOS == "darwin" {
-		return FilePointer{Path: filepath.Join(home, "Library", "Preferences", brand.MemoriesDirName, "memories-location.json")}, nil
+		return FilePointer{Path: filepath.Join(home, "Library", "Preferences", DirName(), "memories-location.json")}, nil
 	}
 	base := os.Getenv("XDG_CONFIG_HOME")
 	if base == "" {
 		base = filepath.Join(home, ".config")
 	}
-	return FilePointer{Path: filepath.Join(base, strings.ToLower(brand.MemoriesDirName), "memories-location.json")}, nil
+	return FilePointer{Path: filepath.Join(base, strings.ToLower(DirName()), "memories-location.json")}, nil
 }

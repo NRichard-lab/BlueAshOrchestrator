@@ -32,6 +32,13 @@ type PointerStore interface {
 	Location() string
 }
 
+// SetupChooser is implemented by pointers that can carry a folder the user
+// chose during setup, before any store existed.
+type SetupChooser interface {
+	SetupChoice() (path string, ok bool)
+	ClearSetupChoice() error
+}
+
 // DefaultPointerStore is the pointer for this user: the file named by
 // PointerFileEnv when set, otherwise the registry on Windows and a small
 // config file elsewhere.

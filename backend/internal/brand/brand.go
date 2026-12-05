@@ -31,7 +31,7 @@ var (
 	// (%LOCALAPPDATA%\<name>\Memories on Windows) and its per-user location pointer
 	// (HKCU\Software\<name>\Memories). It is separate per product so two installed
 	// products never open each other's store.
-	MemoriesDirName = "Orchestrator"
+	MemoriesDirName = "Orchestrator.inc"
 
 	// UpdatesEnabled controls the daemon's harness and agent CLI update
 	// advisories and the remote lookups behind them.

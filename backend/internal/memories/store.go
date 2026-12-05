@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"github.com/aoagents/agent-orchestrator/backend/internal/datadirlock"
 )
 
@@ -321,7 +320,7 @@ func (s *Store) writable() error {
 }
 
 func readmeText(home string) string {
-	name := brand.MemoriesDirName
+	name := DirName()
 	return strings.Join([]string{
 		name + " Memories",
 		"",
