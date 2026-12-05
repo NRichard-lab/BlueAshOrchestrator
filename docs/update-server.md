@@ -163,6 +163,40 @@ matter for the real release:
   unless the build declares a publisher name. Production releases need real Authenticode
   signing (`WIN_CSC_LINK`, etc.) and a decision on whether to declare a publisher name.
 
+## Local real-installer state test (Windows)
+
+An uninstall, and therefore every upgrade, runs `customRemoveFiles` from
+`frontend/resources/installer.nsh` over the folder that also holds the user's state (`data\`,
+`electron\`, `ao-home.json`). `frontend/scripts/nsis-state-harness.mjs` runs real test-identity
+installers silently in a disposable folder and compares SHA-256 manifests of that state across
+install, upgrade, uninstall and reinstall:
+
+```bash
+# Node 22 + Go on PATH. One installer from this checkout, and optionally one built from a
+# commit before the fix (to reproduce the old defects and test the upgrade away from it).
+node scripts/build-test-installers.mjs --id stat1a --origin https://updates.blueash-test.example \
+  --versions 0.99.2 --out <installers dir>
+# --root must be new, with no space in its path. Run it once on the volume that holds %TEMP%
+# and once on another volume: the old defect only showed when they differed.
+node scripts/nsis-state-harness.mjs --id stat1a --fixed "<installers dir>\AO Update Test stat1a Setup 0.99.2.exe" \
+  [--legacy "<older Setup exe>"] --root D:\NsisStateLab --out <report dir>
+```
+
+It never launches the app. Before the run and after every scenario it snapshots each installed
+app that has an `ao-home.json` (registry values, marker and executable hashes, top-level entries,
+running processes, URL handlers) and stops if anything differs. Rules the installer keeps, each
+covered by a scenario:
+
+- The uninstaller removes the other entries of the install folder one by one. It never moves,
+  renames or deletes state, so a `%TEMP%` on another volume or a file in use cannot cost data.
+- The installer never overwrites an existing `ao-home.json` (Settings can point it at another
+  location); it writes the default only when the marker is missing or empty.
+- Versions before this rule stashed state in `%TEMP%` and then removed the whole folder. Before
+  running such an uninstaller the installer moves state to `<install folder>-preserved-state`
+  (same volume) and moves it back afterwards. If it cannot, setup stops with exit code 3 before
+  the old uninstaller runs. A stash left by an interrupted run is put back by the next run, and
+  is never merged with or written over existing state.
+
 ## Endpoint tree
 
 ```text
