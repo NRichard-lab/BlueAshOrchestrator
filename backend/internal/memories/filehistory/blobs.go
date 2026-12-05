@@ -21,7 +21,6 @@ const incomingPrefix = "incoming-"
 // ErrTooLarge reports a file over the version size limit.
 var ErrTooLarge = errors.New("artifact file exceeds the version size limit")
 
-
 // blobStore holds a session's snapshots as immutable files named by the
 // sha256 of their content, at .versions/blobs/<sha[0:2]>/<sha> inside the
 // artifact directory. Every operation goes through an os.Root at the artifact

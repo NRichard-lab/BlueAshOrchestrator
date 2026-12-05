@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories"
 	memoriessvc "github.com/aoagents/agent-orchestrator/backend/internal/service/memories"
 )
@@ -19,7 +20,7 @@ const memoriesRuntimeDirEnv = "AO_MEMORIES_RUNTIME_DIR"
 // startMemories opens the user's Memories store when one is configured and
 // ready. It never creates one: an unconfigured or missing store leaves the
 // feature off, and the API says why. It always returns a service.
-func startMemories(ctx context.Context, cfg config.Config, log *slog.Logger) *memoriessvc.Service {
+func startMemories(ctx context.Context, cfg config.Config, sessions sessionFolderStore, log *slog.Logger) *memoriessvc.Service {
 	pointer, err := memories.DefaultPointerStore()
 	if err != nil {
 		// The service still exists and reports why memories cannot be used.
@@ -38,6 +39,13 @@ func startMemories(ctx context.Context, cfg config.Config, log *slog.Logger) *me
 		DataDir:     cfg.DataDir,
 		RuntimeRoot: runtimeRoot,
 		Logger:      log,
+		OnReady: func(ctx context.Context, store *memories.Store) {
+			moveSessionFilesIntoStore(ctx, store, sessions, cfg.DataDir, log)
+		},
+		SessionExists: func(ctx context.Context, id domain.SessionID) bool {
+			_, ok, err := sessions.GetSession(ctx, id)
+			return err != nil || ok // when it cannot be told, do not refuse the write
+		},
 	})
 	svc.Open(ctx)
 	return svc
@@ -52,3 +60,55 @@ func (p brokenPointer) Read() (memories.Pointer, bool, error) {
 }
 func (p brokenPointer) Write(memories.Pointer) error { return p.err }
 func (p brokenPointer) Location() string             { return "unavailable" }
+
+// sessionFolderStore is what moving session files into the store needs from the
+// app database: the sessions, and the one write that changes a session's folder.
+type sessionFolderStore interface {
+	ListAllSessions(ctx context.Context) ([]domain.SessionRecord, error)
+	GetSession(ctx context.Context, id domain.SessionID) (domain.SessionRecord, bool, error)
+	UpdateSessionArtifactOutput(ctx context.Context, id domain.SessionID, artifactDir string, outputType domain.SessionOutputType) (bool, error)
+}
+
+// moveSessionFilesIntoStore brings the files of sessions from before session
+// files were memories into the store: a verified, idempotent copy of each old
+// per-session folder (files, history, share links), after which the session is
+// pointed at its folder in the store. A session whose copy did not complete
+// keeps its old folder, read-only, and is tried again at the next start. The old
+// folders are left exactly as they are.
+func moveSessionFilesIntoStore(ctx context.Context, store *memories.Store, sessions sessionFolderStore, dataDir string, log *slog.Logger) {
+	legacyRoot := filepath.Join(dataDir, "artifacts")
+	if entries, err := os.ReadDir(legacyRoot); err != nil || len(entries) == 0 {
+		return
+	}
+	report, err := store.ImportArtifacts(ctx, memories.ImportOptions{DataDir: dataDir, Quiet: true})
+	if err != nil {
+		log.Warn("memories: earlier session files not moved into the store", "err", err)
+		return
+	}
+	failed := map[string]bool{}
+	for _, f := range report.Failures {
+		failed[f.SessionID] = true
+	}
+	all, err := sessions.ListAllSessions(ctx)
+	if err != nil {
+		log.Warn("memories: sessions not repointed to the store", "err", err)
+		return
+	}
+	repointed := 0
+	for _, rec := range all {
+		dir := rec.Metadata.ArtifactDir
+		rel, relErr := filepath.Rel(legacyRoot, dir)
+		if dir == "" || relErr != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) || failed[string(rec.ID)] {
+			continue
+		}
+		if _, err := sessions.UpdateSessionArtifactOutput(ctx, rec.ID, store.SessionDir(string(rec.ID)), rec.OutputType); err != nil {
+			log.Warn("memories: session not repointed to the store", "session", rec.ID, "err", err)
+			continue
+		}
+		repointed++
+	}
+	if report.FilesImported > 0 || repointed > 0 || len(report.Failures) > 0 {
+		log.Info("memories: earlier session files moved into the store", "files", report.FilesImported, "versions", report.VersionsImported,
+			"sessions_repointed", repointed, "failures", len(report.Failures), "report", report.ReportPath)
+	}
+}

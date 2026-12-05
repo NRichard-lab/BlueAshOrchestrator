@@ -60,3 +60,16 @@ func VersionBlobPath(dir, sum string) string {
 
 // Managed reports whether session files live in the Memories store.
 func Managed() bool { return layout.Load() != nil }
+
+// InStore reports whether dir is where the layout puts the session's files.
+// With a layout installed, a folder anywhere else (a session from before its
+// files were moved into the store) is read-only: it may be listed, but nothing
+// about it is recorded until its files are in the store.
+func InStore(dir string, id domain.SessionID) bool {
+	l := layout.Load()
+	if l == nil {
+		return true
+	}
+	want := l.Dir(id)
+	return want != "" && filepath.Clean(dir) == filepath.Clean(want)
+}

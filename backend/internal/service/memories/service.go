@@ -41,6 +41,11 @@ type Config struct {
 	// RuntimeRoot holds the engine's rebuildable runtime.
 	RuntimeRoot string
 	Logger      *slog.Logger
+	// OnReady is called, in its own goroutine, each time the store has been
+	// opened. The daemon uses it to move the files of earlier sessions in.
+	OnReady func(ctx context.Context, store *memories.Store)
+	// SessionExists reports whether a session is known. Nil means every id is.
+	SessionExists func(ctx context.Context, id domain.SessionID) bool
 }
 
 // EngineStatus describes the search engine.
@@ -143,6 +148,9 @@ func (s *Service) openLocked(ctx context.Context) {
 	}
 	s.store = store
 	s.log.Info("memories store opened", "home", store.Home(), "store_id", store.ID(), "read_only", store.ReadOnly())
+	if s.cfg.OnReady != nil && !store.ReadOnly() {
+		go s.cfg.OnReady(context.WithoutCancel(ctx), store)
+	}
 	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err == nil && !store.ReadOnly() {
 		go s.startEngine(context.WithoutCancel(ctx), false)
 	}
@@ -260,6 +268,9 @@ func (s *Service) Create(ctx context.Context, path string) (Status, error) {
 	store, err := memories.Create(ctx, s.cfg.Pointer, path, s.cfg.Reserved)
 	if err == nil {
 		s.store = store
+		if s.cfg.OnReady != nil {
+			go s.cfg.OnReady(context.WithoutCancel(ctx), store)
+		}
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -575,6 +586,9 @@ func (s *Service) ensureSessionMemory(ctx context.Context, store *memories.Store
 	m, ok, err := store.SessionMemory(ctx, id)
 	if err != nil || ok || !create {
 		return m.ID, ok, err
+	}
+	if s.cfg.SessionExists != nil && !s.cfg.SessionExists(ctx, id) {
+		return "", false, nil // files are kept for sessions that exist
 	}
 	session := memories.LegacySession{ID: string(id)}
 	if catalog, err := memories.ReadLegacySessionCatalog(ctx, s.cfg.DataDir, string(id)); err == nil {

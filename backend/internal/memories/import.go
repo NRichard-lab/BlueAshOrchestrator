@@ -93,6 +93,9 @@ type ImportOptions struct {
 	Catalog *LegacyCatalog
 	// Progress, when set, is called after each session.
 	Progress func(done, total int)
+	// Quiet leaves no report and no run record when the run found nothing to
+	// copy and nothing failed, for the check the daemon makes at every start.
+	Quiet bool
 }
 
 // ImportFailure is one file that was not imported.
@@ -188,6 +191,11 @@ func (s *Store) ImportArtifacts(ctx context.Context, opts ImportOptions) (Import
 	}
 	if err := s.importShareLinks(ctx, &report); err != nil {
 		report.Failures = append(report.Failures, ImportFailure{Path: legacyShareLinks, Error: err.Error()})
+	}
+	if opts.Quiet && report.FilesImported == 0 && report.VersionsImported == 0 && len(report.Failures) == 0 && len(report.UnattributedVersions) == 0 {
+		report.FinishedAt, report.Status = s.now(), "complete"
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM migration_runs WHERE id = ?`, report.RunID)
+		return report, nil
 	}
 	return s.finishImport(ctx, report, nil)
 }

@@ -22,8 +22,8 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/attachmentstore"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	previewutil "github.com/aoagents/agent-orchestrator/backend/internal/preview"
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
+	previewutil "github.com/aoagents/agent-orchestrator/backend/internal/preview"
 )
 
 const (
@@ -149,6 +149,9 @@ func (c *Capturer) CaptureSession(ctx context.Context, sess domain.SessionRecord
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionfiles.Dir(c.dataDir, sess.ID))
+	if !sessionfiles.InStore(dir, sess.ID) {
+		return nil // not in the Memories store (yet): nothing is recorded for it
+	}
 	// Track first, so a renamed file's history is at its new path before its
 	// content is compared with its latest version.
 	rows, err := c.store.ListSessionArtifacts(ctx, sess.ID)
@@ -277,6 +280,10 @@ func (c *Capturer) track(ctx context.Context, sess domain.SessionRecord, rows []
 	observation, err := sessionfiles.Observe(ctx, dir, sessionfiles.RegisteredPaths(rows))
 	if err != nil {
 		return nil, err
+	}
+	if !sessionfiles.InStore(dir, sess.ID) {
+		// Listed as it is on disk; no rows are written for a folder outside the store.
+		return observation.Apply(rows), nil
 	}
 	changes := observation.Changes(rows, c.now().UTC(), uuid.NewString)
 	if changes.Empty() {
@@ -437,6 +444,9 @@ func (c *Capturer) recordNow(ctx context.Context, sess domain.SessionRecord, rel
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionfiles.Dir(c.dataDir, sess.ID))
+	if !sessionfiles.InStore(dir, sess.ID) {
+		return "", ErrNoStore
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return "", err
