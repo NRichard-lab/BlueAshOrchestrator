@@ -649,7 +649,7 @@ func TestSpawnOutputRejectsInvalidUse(t *testing.T) {
 		args []string
 		want string
 	}{
-		{name: "unknown value", args: []string{"--output", "slides"}, want: `--output must be "artifact"`},
+		{name: "unknown value", args: []string{"--output", "slides"}, want: `--output must be "memory"`},
 		{name: "orchestrator", args: []string{"--output", "artifact", "--kind", "orchestrator"}, want: "--output is supported for worker sessions only"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

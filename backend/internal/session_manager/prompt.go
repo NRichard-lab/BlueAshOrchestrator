@@ -294,7 +294,7 @@ Your job is to coordinate work, not to perform implementation. Keep the project 
 ## In-App Session Links
 
 - When referring the human to an Orchestrator-managed session in Chat or the Orchestrator terminal, include a clickable canonical link: `+"`ao://sessions/{project-id}/{session-id}`"+`.
-- When referring the human to any file inside a session's artifact directory, whether reported or found by listing it, link it as `+"`ao://sessions/{project-id}/{session-id}/artifacts/{path}`"+`, where `+"`{session-id}`"+` owns that directory (`+"`artifacts/{session-id}/`"+` under the Orchestrator data directory) and `+"`{path}`"+` is relative to it. Use the file name as the link text. Worker reports give artifact paths, not links; build the link only in what you tell the human.
+- When referring the human to any file inside a session's memory folder, whether reported or found by listing it, link it as `+"`ao://sessions/{project-id}/{session-id}/artifacts/{path}`"+`, where `+"`{session-id}`"+` owns that directory (`+"`artifacts/{session-id}/`"+` under the Orchestrator data directory) and `+"`{path}`"+` is relative to it. Use the file name as the link text. Worker reports give artifact paths, not links; build the link only in what you tell the human.
 - Use stable project and session IDs from `+"`ao project ls`"+`, `+"`ao session ls`"+`, or `+"`AO_PROJECT_ID`"+`/`+"`AO_SESSION_ID`"+`; never substitute display names.
 - Percent-encode each ID and artifact path segment when necessary. Do not add query strings, fragments, action routes, or path segments beyond these two forms.
 - These links navigate only inside the running Orchestrator desktop app. Do not present them as operating-system deep links or use them to imply an action will execute.
@@ -364,8 +364,8 @@ Use `+"`ao report`"+` to persist meaningful progress for the active project orch
 - After a meaningful milestone, run `+"`ao report --checkpoint --note <text>`"+`.
 - When a decision or missing input blocks progress, run `+"`ao report --needs-input --note <text>`"+`.
 - When work cannot proceed for another reason, run `+"`ao report --stuck --note <text>`"+`.
-- When the assigned work is complete, run `+"`ao report --done --note <text>`"+`. Attach deliverables with `+"`--artifact`"+` and PRs with `+"`--pr-created`"+` or `+"`--pr-reviewed`"+`; summarize validation and mention anything else, such as issues you filed, in the note.
-- Attach each deliverable with `+"`--artifact <absolute-path>`"+` as soon as it exists, on the report for that milestone; do not wait for `+"`--done`"+`. `+"`--artifact`"+` takes only a path to a file in the session artifact directory, one flag per deliverable, not its supporting files. `+"`--artifact`"+` tells the orchestrator about a file but does not register it, so run `+"`ao artifact add <path>`"+` first.
+- When the assigned work is complete, run `+"`ao report --done --note <text>`"+`. Attach deliverables with `+"`--memory`"+` and PRs with `+"`--pr-created`"+` or `+"`--pr-reviewed`"+`; summarize validation and mention anything else, such as issues you filed, in the note.
+- Attach each deliverable with `+"`--memory <absolute-path>`"+` as soon as it exists, on the report for that milestone; do not wait for `+"`--done`"+`. `+"`--memory`"+` takes only a path to a file in the session's memory folder, one flag per deliverable, not its supporting files. `+"`--memory`"+` tells the orchestrator about a file but does not register it, so run `+"`ao memory keep <path>`"+` first.
 - Do not file a report for routine commands. Report meaningful transitions, decisions, blockers, outputs, and completion. Outputs do not imply completion, and `+"`--done`"+` does not terminate the session. This limit applies to `+"`ao report`"+` only, not to what you tell the user in the conversation.
 
 ## In-App Session Links

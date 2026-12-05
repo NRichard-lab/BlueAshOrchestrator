@@ -104,6 +104,7 @@ func newMemoryCommand(ctx *commandContext) *cobra.Command {
 	add.Flags().StringVar(&note, "note", "", "a sentence on what this is and why it matters")
 	add.Flags().StringVar(&into, "into", "", "id of an existing memory to add the files to")
 	cmd.AddCommand(add)
+	cmd.AddCommand(newMemoryKeepCommand(ctx, "keep"))
 
 	var session string
 	var trash bool

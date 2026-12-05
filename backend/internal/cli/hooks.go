@@ -676,7 +676,7 @@ type claudePreToolUseDenyOutput struct {
 
 const artifactToolName = "Artifact"
 
-const artifactNudgeReason = "Orchestrator does not show Claude artifacts. Write the deliverable as a file in the session artifact directory; " +
+const artifactNudgeReason = "Orchestrator does not show Claude artifacts. Write the deliverable as a file in the session's memory folder; " +
 	"in a chat session, use html_render."
 
 // claimArtifactNudge reports whether this is the session's first Artifact tool

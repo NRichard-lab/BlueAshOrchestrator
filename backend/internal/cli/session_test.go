@@ -448,8 +448,8 @@ func TestSessionGet_PrintsArtifactsWithPublicLinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("session get failed: %v\nstderr=%s", err, errOut)
 	}
-	if !strings.Contains(out, "artifacts:\n  explainer.html (public link: https://share.test/abc)\n  notes.md\n") {
-		t.Fatalf("artifacts not listed with their links:\n%s", out)
+	if !strings.Contains(out, "memories:\n  explainer.html (public link: https://share.test/abc)\n  notes.md\n") {
+		t.Fatalf("memories not listed with their links:\n%s", out)
 	}
 
 	out, errOut, err = executeCLI(t, deps, "session", "get", "demo-1", "--json")

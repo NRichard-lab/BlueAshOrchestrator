@@ -106,7 +106,9 @@ func newRenderCommand(ctx *commandContext) *cobra.Command {
 	cmd.Flags().StringVar(&title, "title", "", "short name for the page (required unless --check)")
 	cmd.Flags().IntVar(&height, "height", defaultRenderHeight, "first-paint frame height in CSS pixels, 80-2000; the frame then fits the page")
 	cmd.Flags().BoolVar(&check, "check", false, brand.Text("screenshot the page in the Orchestrator desktop app instead of publishing it"))
-	cmd.Flags().BoolVar(&artifact, "artifact", false, "also keep the page as a session artifact; only when the user asks to keep it")
+	cmd.Flags().BoolVar(&artifact, "memory", false, "also keep the page in this session's memory folder; only when the user asks to keep it")
+	cmd.Flags().BoolVar(&artifact, "artifact", false, "renamed: use --memory")
+	_ = cmd.Flags().MarkHidden("artifact")
 	cmd.Flags().IntVar(&width, "width", defaultRenderWidth, "with --check: viewport width in CSS pixels, 240-1600; use 390 for phones")
 	cmd.Flags().StringVar(&out, "out", "", "with --check: PNG path to write (default: a new file in the temp directory)")
 	return cmd
@@ -190,9 +192,9 @@ func renderShownText(renderID string) string {
 func renderArtifactLine(resp renderAPIResponse) string {
 	switch {
 	case resp.ArtifactPath != "":
-		return "saved as artifact: " + resp.ArtifactPath + "\nto list it as an artifact, run: ao artifact add " + quoteShellArg(resp.ArtifactPath)
+		return "saved in this session's memory folder: " + resp.ArtifactPath + "\nto list it as one of the session's memories, run: ao memory keep " + quoteShellArg(resp.ArtifactPath)
 	case resp.ArtifactError != "":
-		return "warning: not saved as artifact: " + resp.ArtifactError
+		return "warning: not saved as a memory: " + resp.ArtifactError
 	}
 	return ""
 }

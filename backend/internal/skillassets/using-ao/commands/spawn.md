@@ -23,7 +23,7 @@ ao spawn [flags]
 | `--account string` | Claude Code or Codex account id to start on (from `ao account ls`); the account must be signed in | The agent's default account |
 | `--name string` | Display name shown in the sidebar (max 100 characters) | Required |
 | `--mode chat\|tui` | Initial session interface; Chat requires harness support (including Grok Build via native ACP) | Daemon default, otherwise Terminal UI |
-| `--output artifact` | Ask the worker for a file in its artifact directory instead of a PR | Ordinary task |
+| `--output memory` | Ask the worker for a file in its memory folder instead of a PR | Ordinary task |
 | `--review` | Claim the PR to review it, not work on it: turn off automatic CI and review-comment fixing and native auto-review before the claim. Implies `--no-takeover` | Requires `--claim-pr` |
 | `--no-takeover` | Refuse if another active session owns the claimed PR (requires `--claim-pr`) | - |
 | `--project string` | Project id to spawn the session in | Optional when `--standalone` is used; defaults to `AO_PROJECT_ID` or the current repo's registered project |
@@ -66,8 +66,8 @@ ao spawn --project agent-orchestrator --kind orchestrator --name "coordinate-fix
 ```
 
 ```bash
-# Spawn a standalone worker whose deliverable is an artifact file, not a PR
-ao spawn --standalone --agent claude-code --output artifact --name "q3-report" \
+# Spawn a standalone worker whose deliverable is a kept file, not a PR
+ao spawn --standalone --agent claude-code --output memory --name "q3-report" \
   --prompt "Write a one-page summary of Q3 incidents."
 ```
 

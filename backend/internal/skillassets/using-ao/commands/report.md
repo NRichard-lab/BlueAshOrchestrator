@@ -16,7 +16,7 @@ ao report --done --note <text> [output flags]
 Output flags are repeatable:
 
 ```text
---artifact <absolute-path>
+--memory <absolute-path>
 --pr-created <pr-or-mr-url>
 --pr-reviewed <pr-or-mr-url>
 ```
@@ -26,24 +26,24 @@ outputs, and terminal judgment. Do not file a report for routine commands. Outpu
 imply completion, and `--done` does not terminate the session.
 
 Attach a reviewable deliverable as soon as it is ready, not only at `--done`:
-use `--artifact <absolute-path>` on the report for the milestone that produced it,
+use `--memory <absolute-path>` on the report for the milestone that produced it,
 one flag per deliverable, not its supporting files. Examples include a requested
 document, a rendered dashboard, or another output the orchestrator or human
-needs to open directly. `--artifact` takes only a path to a file in the session
-artifact directory; mention issues, links, and other URLs in the note.
-`--artifact` does not make a file appear as a session artifact: run
-[`ao artifact add`](artifact.md) for that, before you report it.
-In a chat session, an HTML file from the artifact directory that you attach
-with `--artifact` also shows in the thread.
+needs to open directly. `--memory` takes only a path to a file in the session
+memory folder; mention issues, links, and other URLs in the note.
+`--memory` does not make a file appear as a file in the session's memory folder: run
+[`ao memory keep`](memory.md) for that, before you report it.
+In a chat session, an HTML file from the memory folder that you attach
+with `--memory` also shows in the thread.
 
 Routine test logs, command output, scratch notes, and intermediate diagnostics
 are working material, not deliverables. Do not attach them unless requested or
 needed to explain an actionable failure. Summarize validation in the report note;
 when a separate deliverable is useful, prefer one consolidated report over
 individual logs. Ordinary progress updates and concise final answers do not
-need separate artifact files.
+need separate kept files.
 
-Saving a local artifact or attaching its reference to an Orchestrator report is not
+Saving a kept file or attaching its reference to an Orchestrator report is not
 external publishing authorization. Publish externally only within the
 user-authorized scope.
 

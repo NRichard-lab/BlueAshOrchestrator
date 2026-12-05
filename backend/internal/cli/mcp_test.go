@@ -102,7 +102,7 @@ func TestMCPListsBothTools(t *testing.T) {
 		t.Errorf("html_preview schema: required %q, properties %v", got, tools[0].InputSchema.Properties)
 	}
 	if got := tools[1].InputSchema.Required; !slices.Equal(got, []string{"html", "title"}) || tools[1].InputSchema.Properties["height"] == nil ||
-		tools[1].InputSchema.Properties["artifact"]["type"] != "boolean" {
+		tools[1].InputSchema.Properties["memory"]["type"] != "boolean" {
 		t.Errorf("html_render schema: required %q, properties %v", got, tools[1].InputSchema.Properties)
 	}
 }
@@ -150,11 +150,11 @@ func TestMCPToolCallNeedsNoHome(t *testing.T) {
 
 func TestMCPHTMLRenderWithArtifactNamesTheFileOrTheError(t *testing.T) {
 	for _, tc := range []struct{ name, resp, want string }{
-		{"kept", `{"renderId":"r1","artifactPath":"/ao/artifacts/aa-47/Turns.html"}`, renderShownText("r1") + "\nsaved as artifact: /ao/artifacts/aa-47/Turns.html\nto list it as an artifact, run: ao artifact add '/ao/artifacts/aa-47/Turns.html'"},
+		{"kept", `{"renderId":"r1","artifactPath":"/ao/artifacts/aa-47/Turns.html"}`, renderShownText("r1") + "\nsaved in this session's memory folder: /ao/artifacts/aa-47/Turns.html\nto list it as one of the session's memories, run: ao memory keep '/ao/artifacts/aa-47/Turns.html'"},
 		{"kept with shell characters", `{"renderId":"r1","artifactPath":"/ao/artifacts/aa-47/Ada's $1M.html"}`,
-			renderShownText("r1") + "\nsaved as artifact: /ao/artifacts/aa-47/Ada's $1M.html\nto list it as an artifact, run: ao artifact add '/ao/artifacts/aa-47/Ada'\\''s $1M.html'"},
+			renderShownText("r1") + "\nsaved in this session's memory folder: /ao/artifacts/aa-47/Ada's $1M.html\nto list it as one of the session's memories, run: ao memory keep '/ao/artifacts/aa-47/Ada'\\''s $1M.html'"},
 		{"not kept", `{"renderId":"r1","artifactError":"save render artifact: disk full"}`,
-			renderShownText("r1") + "\nwarning: not saved as artifact: save render artifact: disk full"},
+			renderShownText("r1") + "\nwarning: not saved as a memory: save render artifact: disk full"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("AO_SESSION_ID", "aa-47")
@@ -162,7 +162,7 @@ func TestMCPHTMLRenderWithArtifactNamesTheFileOrTheError(t *testing.T) {
 			srv, capture := renderServer(t, http.StatusCreated, tc.resp)
 			writeRunFileFor(t, cfg, srv)
 
-			got := runMCP(t, mcpCall("html_render", map[string]any{"html": "<p>x</p>", "title": "Turns", "artifact": true}))[0].Result
+			got := runMCP(t, mcpCall("html_render", map[string]any{"html": "<p>x</p>", "title": "Turns", "memory": true}))[0].Result
 			var req renderAPIRequest
 			if err := json.Unmarshal([]byte(capture.body), &req); err != nil || !req.Artifact {
 				t.Fatalf("request = %s, want artifact", capture.body)

@@ -1305,7 +1305,7 @@ func writeSessionDetails(cmd *cobra.Command, sess sessionDTO) error {
 		}
 	}
 	if len(sess.ArtifactFiles) > 0 {
-		if _, err := fmt.Fprintln(out, "artifacts:"); err != nil {
+		if _, err := fmt.Fprintln(out, "memories:"); err != nil {
 			return err
 		}
 	}

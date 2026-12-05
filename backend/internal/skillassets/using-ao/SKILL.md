@@ -22,8 +22,7 @@ trigger: "Using the `ao` CLI, importing existing agent sessions, or managing Orc
 | `review` | Start, list, cancel, or submit Orchestrator's native reviewer for a worker's PR (default: this session) | Reviewing implementation PRs owned by workers. For someone else's PR, use a worker that claims it with automatic fixing off | [commands/review.md](commands/review.md) |
 | `send` | Send a message to a running agent session | Messaging a live agent; use `--steer` to correct it mid-turn | [commands/send.md](commands/send.md) |
 | `report` | Persist a meaningful worker report | Checkpoints, blockers, decisions, outputs, and completion | [commands/report.md](commands/report.md) |
-| `artifact` | Register files in the artifact directory as deliverables | Making a finished file appear as one of the session's artifacts | [commands/artifact.md](commands/artifact.md) |
-| `memory` | Keep files as memories that outlive the session, and search them | Keeping something for later sessions, or finding what an earlier one kept | [commands/memory.md](commands/memory.md) |
+| `memory` | Keep files as memories that outlive the session, and search them | Marking a finished file as a deliverable (`ao memory keep`), keeping anything else for later sessions, or finding what an earlier one kept | [commands/memory.md](commands/memory.md) |
 | `preview` | Start a session-owned app or open an exact URL/file | Running and showing the worker's relevant app, Markdown, HTML, PDF, or image | [commands/preview.md](commands/preview.md) |
 | `pane` | Split this session's tabs in the desktop window and run commands in its terminal tabs (Developer Mode preview) | Putting a terminal, file or reviewer beside the chat, or running a command in a terminal the user can see | [commands/pane.md](commands/pane.md) |
 | `render` | Show a self-contained HTML page inline in a chat thread | Answering with a chart, table, diagram, or mockup | [commands/render.md](commands/render.md) |
@@ -55,8 +54,8 @@ trigger: "Using the `ao` CLI, importing existing agent sessions, or managing Orc
 - Every command accepts `-h / --help` for the full flag list.
 - For frontend launch or preview selection, read
   [commands/preview.md](commands/preview.md) before acting. Its static-file,
-  project-runtime, and artifact rules are load-bearing: artifacts render in the
-  Artifacts tab after `ao artifact add`, never through `ao preview` unless the
+  project-runtime, and memory rules are load-bearing: kept files render in the
+  Memories tab after `ao memory keep`, never through `ao preview` unless the
   user explicitly asks to see one in the Browser panel.
 - For page inspection, interaction, or request diagnosis, read
   [commands/browser.md](commands/browser.md). It defines shared-tab behavior

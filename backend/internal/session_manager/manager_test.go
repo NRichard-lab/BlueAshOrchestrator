@@ -6704,8 +6704,8 @@ func TestSystemPrompt_AppendsConfidentialityGuard(t *testing.T) {
 				!strings.Contains(sp, "Do not create `.ao/launch.json` unless the user asks") {
 				t.Fatalf("%s: system prompt missing static-first preview safeguards:\n%s", tc.name, sp)
 			}
-			if !strings.Contains(sp, "Never open an artifact with `ao preview`, whatever its file type") ||
-				!strings.Contains(sp, "in the session's Artifacts tab") ||
+			if !strings.Contains(sp, "Never open a kept file with `ao preview`, whatever its file type") ||
+				!strings.Contains(sp, "in the session's Memories tab") ||
 				strings.Contains(sp, "browser-displayable artifact") {
 				t.Fatalf("%s: system prompt missing Artifacts-tab handoff guidance:\n%s", tc.name, sp)
 			}
@@ -6733,10 +6733,10 @@ func TestSystemPrompt_AppendsArtifactGuidance(t *testing.T) {
 		t.Fatalf("buildSystemPrompt: %v", err)
 	}
 	wantDir := filepath.ToSlash(filepath.Join(m.dataDir, "artifacts", "mer-7"))
-	if !strings.Contains(sp, "Run `ao artifact add <path>`") {
+	if !strings.Contains(sp, "Run `ao memory keep <path>`") {
 		t.Fatal("artifact guidance does not say how to register a deliverable")
 	}
-	if !strings.Contains(sp, "## Session Artifacts") {
+	if !strings.Contains(sp, "## Session Memories") {
 		t.Fatalf("system prompt missing artifacts section:\n%s", sp)
 	}
 	if !strings.Contains(sp, wantDir) {
@@ -6748,7 +6748,7 @@ func TestSystemPrompt_AppendsArtifactGuidance(t *testing.T) {
 		"intermediate outputs such as frames or partial renders",
 		"If a file is neither opened on its own nor needed by a deliverable, it is working material.",
 		"does not authorize external publishing",
-		"`ao session get mer-7` lists each artifact with its public link",
+		"`ao session get mer-7` lists each kept file with its public link",
 	} {
 		if !strings.Contains(sp, want) {
 			t.Fatalf("system prompt missing artifact boundary %q", want)
@@ -6770,7 +6770,7 @@ func TestSystemPrompt_AppendsArtifactGuidance(t *testing.T) {
 		t.Fatalf("chat session prompt missing %q", inThread)
 	}
 	// A kept render is not registered, and only a chat session can keep one.
-	const keptRender = "`ao render --artifact` or `artifact: true` in `html_render`, so run `ao artifact add` on the path it returns"
+	const keptRender = "`ao render --memory` or `memory: true` in `html_render`, so run `ao memory keep` on the path it returns"
 	if !strings.Contains(chatPrompt, keptRender) {
 		t.Fatalf("chat session prompt missing %q", keptRender)
 	}
@@ -6780,7 +6780,7 @@ func TestSystemPrompt_AppendsArtifactGuidance(t *testing.T) {
 }
 
 // An orchestrator's files are listed by the same rule as a worker's, so its
-// prompt must name its own artifact directory and tell it to register them.
+// prompt must name its own memory folder and tell it to register them.
 func TestSystemPrompt_OrchestratorGetsArtifactGuidance(t *testing.T) {
 	st := newFakeStore()
 	st.projects["mer"] = domain.ProjectRecord{ID: "mer", Path: t.TempDir(), Config: testRoleAgents()}
@@ -6793,7 +6793,7 @@ func TestSystemPrompt_OrchestratorGetsArtifactGuidance(t *testing.T) {
 			t.Fatalf("buildSystemPrompt chat=%v: %v", chat, err)
 		}
 		wantDir := filepath.ToSlash(filepath.Join(m.dataDir, "artifacts", "mer-orchestrator-2"))
-		for _, want := range []string{"## Session Artifacts", wantDir, "Run `ao artifact add <path>`"} {
+		for _, want := range []string{"## Session Memories", wantDir, "Run `ao memory keep <path>`"} {
 			if !strings.Contains(sp, want) {
 				t.Fatalf("orchestrator prompt (chat=%v) missing %q:\n%s", chat, want, sp)
 			}
@@ -6854,7 +6854,7 @@ func TestSystemPrompt_ArtifactRequestedOutputWithoutArtifactDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildSystemPrompt: %v", err)
 	}
-	if strings.Contains(sp, "## Session Artifacts") {
+	if strings.Contains(sp, "## Session Memories") {
 		t.Fatalf("expected no artifact dir section without a data dir:\n%s", sp)
 	}
 	if !strings.Contains(sp, "## Artifact Output") {

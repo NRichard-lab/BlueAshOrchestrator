@@ -57,7 +57,7 @@ func CLIActorType(actorType, commandPath string) string {
 		return "user"
 	}
 	switch normalized {
-	case "ao hooks", "ao report", "ao artifact", "ao artifact add":
+	case "ao hooks", "ao report", "ao artifact", "ao artifact add", "ao memory keep":
 		return "agent"
 	}
 	return "system"
@@ -77,6 +77,28 @@ var legacyActorlessSystemCLICommands = map[string]struct{}{
 }
 
 var legacyActorlessUserCLICommands = map[string]struct{}{
+	"ao memory": {},
+	"ao memory add": {},
+	"ao memory engine": {},
+	"ao memory engine rebuild": {},
+	"ao memory engine setup": {},
+	"ao memory engine start": {},
+	"ao memory engine status": {},
+	"ao memory engine stop": {},
+	"ao memory export": {},
+	"ao memory import": {},
+	"ao memory ls": {},
+	"ao memory restore": {},
+	"ao memory rm": {},
+	"ao memory search": {},
+	"ao memory show": {},
+	"ao memory store": {},
+	"ao memory store create": {},
+	"ao memory store locate": {},
+	"ao memory store move": {},
+	"ao memory store status": {},
+	"ao memory trash": {},
+	"ao memory trash empty": {},
 	"ao account":                                {},
 	"ao account default":                        {},
 	"ao account ls":                             {},

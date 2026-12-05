@@ -59,8 +59,8 @@ var (
 	// config selected an agent. Worker/orchestrator spawns must be explicit.
 	ErrMissingHarness = errors.New("session: agent harness required")
 	// ErrArtifactOutputUnavailable rejects an artifact-output spawn when the
-	// daemon has no data dir to hold the session's artifact directory.
-	ErrArtifactOutputUnavailable = errors.New("session: artifact output requires an artifact directory")
+	// daemon has no data dir to hold the session's memory folder.
+	ErrArtifactOutputUnavailable = errors.New("session: artifact output requires an memory folder")
 	// ErrHarnessInstallActive prevents launch while the harness executable is replaced.
 	ErrHarnessInstallActive = errors.New("session: harness install active")
 	// ErrUnsupportedModel means the requested model is not supported by the
@@ -1341,7 +1341,7 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 			return domain.SessionRecord{}, 0, 0, wrapSpawnStage(id, ErrSpawnAgentAccount, err)
 		}
 	}
-	// The system prompt embeds the artifact directory path, so the directory
+	// The system prompt embeds the memory folder path, so the directory
 	// must exist and be known before buildSpawnTexts runs. For a prep-derived
 	// session the value is threaded through the later promoteTaskPreparation
 	// seed instead of written here, since that call replaces the whole row.
@@ -6539,7 +6539,7 @@ func (m *Manager) aoSkillPointer(chat bool) string {
 	browserRemoteFile := filepath.ToSlash(filepath.Join(dir, "commands", "browser-remote.md"))
 	previewFile := filepath.ToSlash(filepath.Join(dir, "commands", "preview.md"))
 	renderFile := filepath.ToSlash(filepath.Join(dir, "commands", "render.md"))
-	previewSection := "For frontend work, read `" + previewFile + "` before previewing or starting an app. Static file targets passed to `ao preview` are relative to the session workspace root, regardless of the shell's current directory: use `ao preview README.md`, not `../README.md`. Orchestrator serves workspace files through its existing confined loopback preview; do not use `file://` or start a server just to display static files. Never create or modify `package.json` or install dependencies solely to display static files. Do not create `.ao/launch.json` unless the user asks. Never open an artifact with `ao preview`, whatever its file type, unless the user asks: `ao artifact add` shows it in the session's Artifacts tab. "
+	previewSection := "For frontend work, read `" + previewFile + "` before previewing or starting an app. Static file targets passed to `ao preview` are relative to the session workspace root, regardless of the shell's current directory: use `ao preview README.md`, not `../README.md`. Orchestrator serves workspace files through its existing confined loopback preview; do not use `file://` or start a server just to display static files. Never create or modify `package.json` or install dependencies solely to display static files. Do not create `.ao/launch.json` unless the user asks. Never open a kept file with `ao preview`, whatever its file type, unless the user asks: `ao memory keep` shows it in the session's Memories tab. "
 	browserSection := "## Orchestrator desktop Browser panel\n\n" +
 		previewSection +
 		"For page inspection or interaction, read `" + browserFile + "` and use `ao browser` from this Orchestrator-managed session. Browser network capture is optional and off by default; follow that guide and never enable it for routine browser actions. " +
@@ -6695,20 +6695,20 @@ func (m *Manager) artifactPrompt(id domain.SessionID, chat bool) string {
 	inThread, keptRender := "", ""
 	if chat {
 		inThread = "In a chat session, a chart, table, or diagram that answers a question goes in the thread with `html_render`, not into this directory.\n\n"
-		keptRender = " Neither does keeping a render with `ao render --artifact` or `artifact: true` in `html_render`, so run `ao artifact add` on the path it returns."
+		keptRender = " Neither does keeping a render with `ao render --memory` or `memory: true` in `html_render`, so run `ao memory keep` on the path it returns."
 	}
-	return "## Session Artifacts\n\n" +
+	return "## Session Memories\n\n" +
 		"Write deliverables that are not part of a pull request to `" + dir + "`, never into the git workspace, even temporarily or under `docs/` or `notes/`.\n\n" +
 		"Only two kinds of file belong there: a finished deliverable the user asked for or will open directly, such as a document, page, dashboard, image, video, dataset, or export; and files a deliverable needs to work, such as images a page links to. Keep relative links between them intact. " +
 		"Everything produced along the way is working material and goes in the system temp directory unless the user asked for it: intermediate outputs such as frames or partial renders, drafts, downloaded inputs, caches, build output, logs, and the scripts that generate the deliverable. " +
 		"If a file is neither opened on its own nor needed by a deliverable, it is working material.\n\n" +
 		inThread +
-		"Only files you register appear as this session's artifacts. Run `ao artifact add <path>` once for each deliverable as soon as it exists, and again for a copy; edits, and renames or moves inside the directory, need no further command. " +
-		"Other files stay in the directory, so links between them keep working, but they are not listed. `ao report --artifact` does not register a file." + keptRender + "\n\n" +
+		"Only files you register appear as this session's memories. Run `ao memory keep <path>` once for each deliverable as soon as it exists, and again for a copy; edits, and renames or moves inside the directory, need no further command. " +
+		"Other files stay in the directory, so links between them keep working, but they are not listed. `ao report --memory` does not register a file." + keptRender + "\n\n" +
 		"Create a deliverable only when the user asks for a durable output or the task needs a reviewable one; summaries, final answers, and validation results stay in chat or Orchestrator report notes. " +
 		"Prefer one consolidated deliverable, and revise it in place instead of adding copies. " +
 		"Saving a file here or attaching it to an Orchestrator report does not authorize external publishing. " +
-		"Only the user publishes an artifact, with Share in the Orchestrator desktop; after that, `ao session get " + string(id) + "` lists each artifact with its public link.\n\n" +
+		"Only the user publishes a kept file, with Share in the Orchestrator desktop; after that, `ao session get " + string(id) + "` lists each kept file with its public link.\n\n" +
 		"A deliverable you register is also kept as a memory in the user's Memories folder, when they have chosen one, so it outlives this session. " +
 		"To keep anything else for later sessions, run `ao memory add <path> --title <title> --note <why it matters>`; `ao memory search <words>` finds what earlier sessions kept. " +
 		"If a memory command fails with MEMORIES_UNAVAILABLE, report the reason it gives instead of writing the file somewhere else."
@@ -6717,7 +6717,7 @@ func (m *Manager) artifactPrompt(id domain.SessionID, chat bool) string {
 // artifactOutputPrompt is added for a session spawned with the artifact output
 // kind.
 const artifactOutputPrompt = "## Artifact Output\n\n" +
-	"The initial deliverable for this session is an artifact. Write the finished deliverable as a file in the session artifact directory: HTML for visual work such as pages, dashboards, and diagrams; Markdown for documents. " +
+	"The initial deliverable for this session is an artifact. Write the finished deliverable as a file in the session's memory folder: HTML for visual work such as pages, dashboards, and diagrams; Markdown for documents. " +
 	"Do not commit the artifact deliverable to the git workspace. Do not push or open a PR/MR unless a later direct human instruction or authorized orchestrator scope update explicitly authorizes one in this same session. " +
 	"If the artifact request is unclear, ask the user what it should contain before writing it."
 

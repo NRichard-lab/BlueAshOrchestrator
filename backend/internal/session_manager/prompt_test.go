@@ -233,8 +233,8 @@ func TestBuildSystemPrompt_WorkerRequiresDurableReports(t *testing.T) {
 		"Do not file a report for routine commands",
 		"applies to `ao report` only",
 		"summarize validation and mention anything else, such as issues you filed, in the note",
-		"`--artifact <absolute-path>`",
-		"`--artifact` takes only a path to a file in the session artifact directory",
+		"`--memory <absolute-path>`",
+		"`--memory` takes only a path to a file in the session's memory folder",
 		"`--done` does not terminate the session",
 	} {
 		if !strings.Contains(got, want) {
