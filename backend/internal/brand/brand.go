@@ -27,6 +27,11 @@ var (
 	WindowsInstallDirName = "Agent Orchestrator"
 	// WindowsExeName is the installed app executable inside that folder.
 	WindowsExeName = "agent-orchestrator.exe"
+	// MemoriesDirName names this product's folder for the user-owned Memories store
+	// (%LOCALAPPDATA%\<name>\Memories on Windows) and its per-user location pointer
+	// (HKCU\Software\<name>\Memories). It is separate per product so two installed
+	// products never open each other's store.
+	MemoriesDirName = "Orchestrator"
 
 	// UpdatesEnabled controls the daemon's harness and agent CLI update
 	// advisories and the remote lookups behind them.

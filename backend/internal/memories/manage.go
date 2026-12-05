@@ -1,0 +1,625 @@
+package memories
+
+import (
+	"archive/zip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Delete moves a memory to the store's trash. Its files, history and catalog
+// rows are all kept; only EmptyTrash removes anything, and only when asked.
+func (s *Store) Delete(ctx context.Context, memoryID string) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.memoryRow(ctx, memoryID)
+	if err != nil {
+		return err
+	}
+	if m.DeletedAt != nil {
+		return nil
+	}
+	now := s.now()
+	trashName := m.ID + "-" + now.Format("20060102T150405Z")
+	from, to := s.memoryDir(m), filepath.Join(s.home, trashDir, trashName)
+	if _, err := os.Stat(from); err == nil {
+		if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+			return err
+		}
+		if err := os.Rename(from, to); err != nil {
+			return fmt.Errorf("move memory to trash: %w", err)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	} else {
+		trashName = ""
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `UPDATE memories SET deleted_at = ?, trash_path = ?, updated_at = ? WHERE id = ?`, stamp(now), trashName, stamp(now), memoryID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM memories_fts WHERE memory_id = ?`, memoryID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Undelete takes a memory back out of the trash.
+func (s *Store) Undelete(ctx context.Context, memoryID string) (Memory, error) {
+	if err := s.writable(); err != nil {
+		return Memory{}, err
+	}
+	s.mu.Lock()
+	m, err := s.memoryRow(ctx, memoryID)
+	if err != nil {
+		s.mu.Unlock()
+		return Memory{}, err
+	}
+	if m.DeletedAt == nil {
+		s.mu.Unlock()
+		return s.Memory(ctx, memoryID)
+	}
+	var trashName string
+	if err := s.db.QueryRowContext(ctx, `SELECT trash_path FROM memories WHERE id = ?`, memoryID).Scan(&trashName); err != nil {
+		s.mu.Unlock()
+		return Memory{}, err
+	}
+	if trashName != "" {
+		to := s.memoryDir(m)
+		if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+			s.mu.Unlock()
+			return Memory{}, err
+		}
+		if err := os.Rename(filepath.Join(s.home, trashDir, trashName), to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			s.mu.Unlock()
+			return Memory{}, fmt.Errorf("take memory out of trash: %w", err)
+		}
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE memories SET deleted_at = NULL, trash_path = '', updated_at = ? WHERE id = ?`, stamp(s.now()), memoryID)
+	s.mu.Unlock()
+	if err != nil {
+		return Memory{}, err
+	}
+	restored, err := s.Memory(ctx, memoryID)
+	if err != nil {
+		return Memory{}, err
+	}
+	// Bring back whatever the folder is missing from stored versions, and reindex.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Memory{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, a := range restored.Attachments {
+		if err := s.placeCurrent(restored, a.RelPath, a.SHA256, a.ModTime); err != nil {
+			return Memory{}, err
+		}
+		if err := s.indexText(ctx, tx, restored, a.ID, a.RelPath, a.SHA256, a.Size); err != nil {
+			return Memory{}, err
+		}
+	}
+	return restored, tx.Commit()
+}
+
+// EmptyTrash permanently removes every memory in the trash: its folder, its
+// catalog rows, and the stored versions no other attachment still uses. It is
+// the only operation in this package that destroys user content, and it runs
+// only on an explicit request.
+func (s *Store) EmptyTrash(ctx context.Context) (int, error) {
+	if err := s.writable(); err != nil {
+		return 0, err
+	}
+	trashed, err := s.List(ctx, ListFilter{OnlyDeleted: true})
+	if err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := 0
+	for _, m := range trashed {
+		var trashName string
+		if err := s.db.QueryRowContext(ctx, `SELECT trash_path FROM memories WHERE id = ?`, m.ID).Scan(&trashName); err != nil {
+			return removed, err
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return removed, err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT v.sha256 FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id WHERE a.memory_id = ?`, m.ID)
+		if err != nil {
+			_ = tx.Rollback()
+			return removed, err
+		}
+		var sums []string
+		for rows.Next() {
+			var sum string
+			if err := rows.Scan(&sum); err != nil {
+				rows.Close()
+				_ = tx.Rollback()
+				return removed, err
+			}
+			sums = append(sums, sum)
+		}
+		rows.Close()
+		for _, q := range []string{
+			`DELETE FROM attachment_versions WHERE attachment_id IN (SELECT id FROM attachments WHERE memory_id = ?)`,
+			`DELETE FROM share_links WHERE attachment_id IN (SELECT id FROM attachments WHERE memory_id = ?)`,
+			`DELETE FROM index_state WHERE attachment_id IN (SELECT id FROM attachments WHERE memory_id = ?)`,
+			`DELETE FROM attachments WHERE memory_id = ?`,
+			`DELETE FROM memories WHERE id = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, m.ID); err != nil {
+				_ = tx.Rollback()
+				return removed, err
+			}
+		}
+		var unused []string
+		for _, sum := range sums {
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM attachment_versions WHERE sha256 = ?`, sum).Scan(&n); err != nil {
+				_ = tx.Rollback()
+				return removed, err
+			}
+			if n == 0 {
+				unused = append(unused, sum)
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return removed, err
+		}
+		// Files go after the catalog commit: a crash leaves unreferenced files, never rows without files.
+		if trashName != "" {
+			_ = os.RemoveAll(filepath.Join(s.home, trashDir, trashName))
+		}
+		for _, sum := range unused {
+			_ = os.Remove(s.blobPath(sum))
+		}
+		removed++
+	}
+	return removed, nil
+}
+
+// ---- search
+
+// Hit is one keyword search result.
+type Hit struct {
+	MemoryID     string `json:"memoryId"`
+	AttachmentID string `json:"attachmentId"`
+	Title        string `json:"title"`
+	RelPath      string `json:"relPath"`
+	Snippet      string `json:"snippet"`
+}
+
+// Search finds memories by words in their title, note, file names and text
+// content. It works with no search engine running.
+func (s *Store) Search(ctx context.Context, query string, limit int) ([]Hit, error) {
+	terms := strings.Fields(query)
+	if len(terms) == 0 {
+		return []Hit{}, nil
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	// Each word is quoted, so punctuation in a query is text, not FTS syntax.
+	for i, t := range terms {
+		terms[i] = `"` + strings.ReplaceAll(t, `"`, `""`) + `"`
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT memory_id, attachment_id, title, rel_path, snippet(memories_fts, 5, '', '', ' … ', 24)
+		FROM memories_fts WHERE memories_fts MATCH ? ORDER BY rank LIMIT ?`, strings.Join(terms, " "), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Hit{}
+	for rows.Next() {
+		var h Hit
+		if err := rows.Scan(&h.MemoryID, &h.AttachmentID, &h.Title, &h.RelPath, &h.Snippet); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// ---- share links
+
+// ShareLink is the local record of a link published to the cloud service. The
+// shared copy itself lives there; this only remembers which attachment it is.
+type ShareLink struct {
+	ControlPlaneURL      string `json:"controlPlaneUrl"`
+	AttachmentID         string `json:"attachmentId"`
+	ShareID              string `json:"shareId"`
+	URL                  string `json:"url"`
+	Access               string `json:"access"`
+	PublishedFingerprint string `json:"publishedFingerprint"`
+}
+
+// PutShareLink records or replaces a share link.
+func (s *Store) PutShareLink(ctx context.Context, l ShareLink) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	if l.ControlPlaneURL == "" || l.AttachmentID == "" || l.ShareID == "" {
+		return errors.New("share link needs a service URL, an attachment id and a share id")
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO share_links (control_plane_url, attachment_id, share_id, url, access, published_fingerprint)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(control_plane_url, attachment_id) DO UPDATE SET share_id = excluded.share_id, url = excluded.url, access = excluded.access, published_fingerprint = excluded.published_fingerprint`,
+		l.ControlPlaneURL, l.AttachmentID, l.ShareID, l.URL, l.Access, l.PublishedFingerprint)
+	return err
+}
+
+// DeleteShareLink forgets a share link.
+func (s *Store) DeleteShareLink(ctx context.Context, controlPlaneURL, attachmentID string) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM share_links WHERE control_plane_url = ? AND attachment_id = ?`, controlPlaneURL, attachmentID)
+	return err
+}
+
+// ShareLinks lists share links; controlPlaneURL "" lists them for every service.
+func (s *Store) ShareLinks(ctx context.Context, controlPlaneURL string) ([]ShareLink, error) {
+	q, args := `SELECT control_plane_url, attachment_id, share_id, url, access, published_fingerprint FROM share_links`, []any{}
+	if controlPlaneURL != "" {
+		q, args = q+` WHERE control_plane_url = ?`, append(args, controlPlaneURL)
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY attachment_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ShareLink{}
+	for rows.Next() {
+		var l ShareLink
+		if err := rows.Scan(&l.ControlPlaneURL, &l.AttachmentID, &l.ShareID, &l.URL, &l.Access, &l.PublishedFingerprint); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// ---- stats and verification
+
+// Stats summarises the store.
+type Stats struct {
+	Memories    int   `json:"memories"`
+	InTrash     int   `json:"inTrash"`
+	Attachments int   `json:"attachments"`
+	Versions    int   `json:"versions"`
+	Bytes       int64 `json:"bytes"`
+}
+
+// Stats counts what the store holds. Bytes is the size of the current files.
+func (s *Store) Stats(ctx context.Context) (Stats, error) {
+	var st Stats
+	err := s.db.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM memories WHERE deleted_at IS NULL),
+		(SELECT COUNT(*) FROM memories WHERE deleted_at IS NOT NULL),
+		(SELECT COUNT(*) FROM attachments a JOIN memories m ON m.id = a.memory_id WHERE m.deleted_at IS NULL AND a.sha256 <> ''),
+		(SELECT COUNT(*) FROM attachment_versions),
+		(SELECT COALESCE(SUM(a.size), 0) FROM attachments a JOIN memories m ON m.id = a.memory_id WHERE m.deleted_at IS NULL)`).
+		Scan(&st.Memories, &st.InTrash, &st.Attachments, &st.Versions, &st.Bytes)
+	return st, err
+}
+
+// VerifyReport is the result of re-hashing the store.
+type VerifyReport struct {
+	Versions     int      `json:"versions"`
+	CurrentFiles int      `json:"currentFiles"`
+	Problems     []string `json:"problems"`
+}
+
+// Verify re-reads every stored version and every current file and compares
+// their hashes with the catalog. It changes nothing.
+func (s *Store) Verify(ctx context.Context) (VerifyReport, error) {
+	report := VerifyReport{Problems: []string{}}
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT sha256 FROM attachment_versions ORDER BY sha256`)
+	if err != nil {
+		return report, err
+	}
+	var sums []string
+	for rows.Next() {
+		var sum string
+		if err := rows.Scan(&sum); err != nil {
+			rows.Close()
+			return report, err
+		}
+		sums = append(sums, sum)
+	}
+	rows.Close()
+	for _, sum := range sums {
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
+		report.Versions++
+		got, err := hashFile(s.blobPath(sum))
+		switch {
+		case err != nil:
+			report.Problems = append(report.Problems, fmt.Sprintf("version %s cannot be read: %v", sum, err))
+		case got != sum:
+			report.Problems = append(report.Problems, fmt.Sprintf("version %s has content with hash %s", sum, got))
+		}
+	}
+	memories, err := s.List(ctx, ListFilter{})
+	if err != nil {
+		return report, err
+	}
+	for _, m := range memories {
+		for _, a := range m.Attachments {
+			if err := ctx.Err(); err != nil {
+				return report, err
+			}
+			report.CurrentFiles++
+			file := filepath.Join(s.memoryDir(m), filepath.FromSlash(a.RelPath))
+			got, err := hashFile(file)
+			switch {
+			case err != nil:
+				report.Problems = append(report.Problems, fmt.Sprintf("%s cannot be read: %v", file, err))
+			case got != a.SHA256:
+				report.Problems = append(report.Problems, fmt.Sprintf("%s was changed outside the app (hash %s, recorded %s)", file, got, a.SHA256))
+			}
+		}
+	}
+	return report, nil
+}
+
+// ---- export
+
+// ExportManifest lists what an export holds, with hashes, so a copy can be checked.
+type ExportManifest struct {
+	StoreID    string           `json:"storeId"`
+	ExportedAt time.Time        `json:"exportedAt"`
+	Memories   []ExportedMemory `json:"memories"`
+}
+
+// ExportedMemory is one memory in an export.
+type ExportedMemory struct {
+	Memory
+	Folder   string               `json:"folder"`
+	Versions map[string][]Version `json:"versions"`
+}
+
+// Export writes the named memories (all of them when ids is empty) to w as a
+// zip: each memory's current files under its own folder, every earlier version
+// under versions/, and manifest.json with their hashes. Bytes are copied as
+// stored, never re-encoded.
+func (s *Store) Export(ctx context.Context, ids []string, w io.Writer) (ExportManifest, error) {
+	manifest := ExportManifest{StoreID: s.ID(), ExportedAt: s.now(), Memories: []ExportedMemory{}}
+	var memories []Memory
+	if len(ids) == 0 {
+		all, err := s.List(ctx, ListFilter{})
+		if err != nil {
+			return manifest, err
+		}
+		memories = all
+	}
+	for _, id := range ids {
+		m, err := s.Memory(ctx, id)
+		if err != nil {
+			return manifest, err
+		}
+		memories = append(memories, m)
+	}
+	sort.Slice(memories, func(i, j int) bool { return memories[i].ID < memories[j].ID })
+	zw := zip.NewWriter(w)
+	written := map[string]bool{}
+	add := func(name, file string, modTime time.Time) error {
+		if written[name] {
+			return nil
+		}
+		written[name] = true
+		src, err := os.Open(file)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		// Store, not deflate: an export is a lossless copy, and most large files are already compressed.
+		entry, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: modTime})
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(entry, src)
+		return err
+	}
+	for _, m := range memories {
+		folder := exportFolderName(m)
+		em := ExportedMemory{Memory: m, Folder: folder, Versions: map[string][]Version{}}
+		for _, a := range m.Attachments {
+			if err := ctx.Err(); err != nil {
+				return manifest, err
+			}
+			// The stored version, not the named file: an edit made outside the app that
+			// has not been scanned yet must not make the export disagree with its manifest.
+			if err := add(folder+"/"+a.RelPath, s.blobPath(a.SHA256), a.ModTime); err != nil {
+				return manifest, fmt.Errorf("export %s: %w", a.RelPath, err)
+			}
+			versions, err := s.Versions(ctx, a.ID)
+			if err != nil {
+				return manifest, err
+			}
+			em.Versions[a.ID] = versions
+			for _, v := range versions {
+				if err := add("versions/"+v.SHA256[:2]+"/"+v.SHA256, s.blobPath(v.SHA256), v.ModTime); err != nil {
+					return manifest, fmt.Errorf("export version %d of %s: %w", v.Version, a.RelPath, err)
+				}
+			}
+		}
+		manifest.Memories = append(manifest.Memories, em)
+	}
+	entry, err := zw.Create("manifest.json")
+	if err != nil {
+		return manifest, err
+	}
+	enc := json.NewEncoder(entry)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(manifest); err != nil {
+		return manifest, err
+	}
+	return manifest, zw.Close()
+}
+
+func exportFolderName(m Memory) string {
+	title := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`<>:"/\|?*`, r) || r < 0x20 {
+			return '_'
+		}
+		return r
+	}, m.Title)
+	title = strings.TrimRight(strings.TrimSpace(title), ". ")
+	if len(title) > 60 {
+		title = strings.TrimRight(title[:60], ". ")
+	}
+	if title == "" {
+		title = "memory"
+	}
+	return title + " (" + m.ID + ")"
+}
+
+// ---- move
+
+// Move copies the whole store to a new folder, re-reads every file there and
+// compares its hash with the original, and only then points this user at the
+// copy. The old folder is left exactly as it was, for the user to delete.
+//
+// The store must be closed by the caller afterwards and reopened; the returned
+// status describes the new location.
+func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, reserved []Reserved) (Status, error) {
+	if err := s.writable(); err != nil {
+		return Status{}, err
+	}
+	if err := ValidateHome(newPath, reserved); err != nil {
+		return Status{}, err
+	}
+	target, _ := CleanHome(newPath)
+	if samePath(target, s.home) || within(target, s.home) || within(s.home, target) {
+		return Status{}, fmt.Errorf("%w: the new folder must be separate from the current one", ErrReservedLocation)
+	}
+	if entries, err := os.ReadDir(target); err == nil && len(entries) > 0 {
+		return Status{}, fmt.Errorf("%s is not empty; choose an empty or new folder", target)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Status{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Fold the write-ahead log into the catalog file so the copy is one consistent file.
+	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		return Status{}, fmt.Errorf("prepare catalog for move: %w", err)
+	}
+	type copied struct{ rel, sum string }
+	var files []copied
+	err := filepath.WalkDir(s.home, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(s.home, p)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return os.MkdirAll(target, 0o700)
+		}
+		top := strings.Split(filepath.ToSlash(rel), "/")[0]
+		// The lock belongs to this process and folder. The engine's database cannot be
+		// copied while it runs; the index is rebuilt from the library at the new place.
+		if rel == "datadir.lock" || top == engineDir || (top == versionsDir && strings.HasPrefix(filepath.ToSlash(rel), versionsDir+"/"+incomingDir+"/")) {
+			if d.IsDir() && top == engineDir {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if rel == MarkerName {
+			return nil // written last, below
+		}
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(target, rel), 0o700)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		sum, err := copyVerified(p, filepath.Join(target, rel))
+		if err != nil {
+			return fmt.Errorf("copy %s: %w", rel, err)
+		}
+		files = append(files, copied{rel: rel, sum: sum})
+		return nil
+	})
+	if err != nil {
+		return Status{}, fmt.Errorf("move memories: %w (the original at %s is unchanged; the partial copy at %s can be deleted)", err, s.home, target)
+	}
+	for _, dir := range []string{engineDir, filepath.Join(versionsDir, incomingDir)} {
+		if err := os.MkdirAll(filepath.Join(target, dir), 0o700); err != nil {
+			return Status{}, err
+		}
+	}
+	// Second pass: every copied file, read again from the new place.
+	for _, f := range files {
+		got, err := hashFile(filepath.Join(target, f.rel))
+		if err != nil || got != f.sum {
+			return Status{}, fmt.Errorf("%w: %s did not copy correctly (the original at %s is unchanged)", ErrVerify, f.rel, s.home)
+		}
+	}
+	marker, err := os.ReadFile(filepath.Join(s.home, MarkerName))
+	if err != nil {
+		return Status{}, err
+	}
+	if err := writeFileAtomic(filepath.Join(target, MarkerName), marker, 0o600); err != nil {
+		return Status{}, err
+	}
+	_ = os.WriteFile(filepath.Join(target, readmeName), []byte(readmeText(target)), 0o600)
+	if err := pointer.Write(Pointer{HomePath: target, StoreID: s.marker.StoreID}); err != nil {
+		return Status{}, err
+	}
+	return Inspect(pointer), nil
+}
+
+// copyVerified copies src to dst and returns the hash of the bytes read.
+func copyVerified(src, dst string) (string, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return "", err
+	}
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	h := newHash()
+	_, err = io.Copy(io.MultiWriter(h, out), in)
+	if err == nil {
+		err = out.Sync()
+	}
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return "", err
+	}
+	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
+	return hashSum(h), nil
+}

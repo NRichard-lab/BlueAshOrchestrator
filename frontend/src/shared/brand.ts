@@ -42,6 +42,11 @@ export type Brand = {
 	windowsAssetName: string;
 	/** Folder the per-user NSIS install uses under %LOCALAPPDATA%\\Programs (what `ao start` looks for). */
 	windowsInstallDirName: string;
+	/**
+	 * Folder name for the user-owned Memories store (%LOCALAPPDATA%\<name>\Memories) and its per-user
+	 * location pointer (HKCU\Software\<name>\Memories). Neither is inside the install folder.
+	 */
+	memoriesDirName: string;
 	/** electron-updater cache directory name under %LOCALAPPDATA%. */
 	updaterCacheDirName: string;
 	/** Per-user state directory under the home folder (run file, daemon data, sign-in). */
