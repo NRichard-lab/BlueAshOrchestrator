@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -104,10 +105,23 @@ func TestSessionFilesFollowAStoreTheUserRelocatedByHand(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var openedMu sync.Mutex
 	var opened []string
+	lastOpened := func() string {
+		openedMu.Lock()
+		defer openedMu.Unlock()
+		if len(opened) == 0 {
+			return ""
+		}
+		return opened[len(opened)-1]
+	}
 	svc := New(Config{
 		Pointer: pointer, DataDir: filepath.Join(root, "data"), RuntimeRoot: filepath.Join(root, "runtime"),
-		OnReady: func(_ context.Context, store *memories.Store) { opened = append(opened, store.Home()) },
+		OnReady: func(_ context.Context, store *memories.Store) {
+			openedMu.Lock()
+			defer openedMu.Unlock()
+			opened = append(opened, store.Home())
+		},
 	})
 	t.Cleanup(func() { svc.Close(ctx) })
 	svc.Open(ctx)
@@ -130,11 +144,11 @@ func TestSessionFilesFollowAStoreTheUserRelocatedByHand(t *testing.T) {
 		t.Fatalf("status after locate = %+v, want the same store at %s", status, newHome)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for len(opened) == 0 && time.Now().Before(deadline) {
+	for lastOpened() != newHome && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(opened) == 0 || opened[len(opened)-1] != newHome {
-		t.Fatalf("the located store was not announced for repair: %v", opened)
+	if got := lastOpened(); got != newHome {
+		t.Fatalf("the located store was not announced for repair: last opened %q", got)
 	}
 	moved := svc.SessionLayout().Dir(session)
 	if !strings.HasPrefix(moved, newHome) {
