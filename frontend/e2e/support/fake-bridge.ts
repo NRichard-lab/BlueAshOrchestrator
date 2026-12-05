@@ -86,6 +86,8 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 					app: {
 						getVersion: async () => version,
 						chooseDirectory: async () => null,
+						getStorageLocations: async () => ({ dataDir: "", electronDir: "", workspaceDir: "", installDir: "", source: "default" as const, restartRequired: false }),
+						setStorageLocation: async () => { throw new Error("Storage location requires the desktop app."); },
 						checkGitRepository: async () => true,
 						openExternal: async () => undefined,
 						openChromeExtensions: async () => undefined,
@@ -1096,6 +1098,8 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 					app: {
 						getVersion: async () => version,
 						chooseDirectory: async () => null,
+						getStorageLocations: async () => ({ dataDir: "", electronDir: "", workspaceDir: "", installDir: "", source: "default" as const, restartRequired: false }),
+						setStorageLocation: async () => { throw new Error("Storage location requires the desktop app."); },
 						checkGitRepository: async () => true,
 						openExternal: async () => undefined,
 						openChromeExtensions: async () => undefined,
