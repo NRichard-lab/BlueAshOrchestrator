@@ -314,6 +314,34 @@ export async function main() {
 			await nothingRunning("after the daemon stopped");
 			await startDaemon();
 			await engineChecks("after a restart", 10 * 60 * 1000);
+
+			// The server dies on its own. The app has to notice, shut its database
+			// down, say so, and start it again when asked.
+			step("== search engine: the server is killed");
+			const server = (await processes()).find((p) => under(p.ExecutablePath, runtimeRoot) && /hindsight/i.test(`${p.Name} ${p.CommandLine}`) && p.ParentProcessId === daemon.pid);
+			check("the engine's server process was found", Boolean(server), server?.ExecutablePath);
+			if (server) {
+				record(`taskkill /PID ${server.ProcessId} /T /F`, await exec("taskkill", ["/PID", String(server.ProcessId), "/T", "/F"]));
+				let noticed;
+				for (let i = 0; i < 60; i++) {
+					noticed = (await api("GET", "/memories/store")).json?.engine;
+					if (noticed?.state === "error") break;
+					await sleep(1000);
+				}
+				check("the app reports the engine as failed, with where to look", noticed?.state === "error" && /hindsight\.log/.test(noticed.error ?? ""), noticed);
+				let database = [];
+				for (let i = 0; i < 90; i++) {
+					database = (await processes()).filter((p) => /^postgres/i.test(p.Name) && lower(p.CommandLine ?? "").replaceAll("/", "\\").includes(lower(pgHome)));
+					if (database.length === 0) break;
+					await sleep(1000);
+				}
+				check("the database was shut down after its server died", database.length === 0, database.map((p) => p.ProcessId));
+				const words = await cli("memory", "search", "Edited");
+				check("search by words still works without the engine", words.code === 0 && words.out.includes("Notes / notes"), words.out.slice(0, 300));
+				const again = await cli("memory", "engine", "start");
+				check("`ao memory engine start` exits 0 after the failure", again.code === 0, again.out.slice(0, 300));
+				await engineChecks("after it died and was started again", 10 * 60 * 1000);
+			}
 		}
 		await stopDaemon();
 		await nothingRunning("before the upgrade");

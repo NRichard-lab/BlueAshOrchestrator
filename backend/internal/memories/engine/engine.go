@@ -279,6 +279,12 @@ func (e *Engine) healthy(ctx context.Context) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
+// Exited is closed when the server process ends, however it ends.
+func (e *Engine) Exited() <-chan struct{} { return e.exited }
+
+// LogPath is the server's log file.
+func (e *Engine) LogPath() string { return filepath.Join(e.opts.Runtime.LogDir, "hindsight.log") }
+
 // Running reports whether the server process is still alive.
 func (e *Engine) Running() bool {
 	select {

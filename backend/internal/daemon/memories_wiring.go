@@ -42,6 +42,9 @@ func startMemories(ctx context.Context, cfg config.Config, sessions sessionFolde
 		OnReady: func(ctx context.Context, store *memories.Store) {
 			moveSessionFilesIntoStore(ctx, store, sessions, cfg.DataDir, log)
 		},
+		OnMoved: func(ctx context.Context, oldHome, newHome string) {
+			rebindSessionFolders(ctx, sessions, oldHome, newHome, log)
+		},
 		SessionExists: func(ctx context.Context, id domain.SessionID) bool {
 			_, ok, err := sessions.GetSession(ctx, id)
 			return err != nil || ok // when it cannot be told, do not refuse the write
@@ -67,6 +70,37 @@ type sessionFolderStore interface {
 	ListAllSessions(ctx context.Context) ([]domain.SessionRecord, error)
 	GetSession(ctx context.Context, id domain.SessionID) (domain.SessionRecord, bool, error)
 	UpdateSessionArtifactOutput(ctx context.Context, id domain.SessionID, artifactDir string, outputType domain.SessionOutputType) (bool, error)
+}
+
+// rebindSessionFolders points every session whose folder was inside the store's
+// old home at the same place inside its new home. A session records its folder
+// as a full path; without this, serving and tracking a session's files would go
+// on looking in the folder the user just moved away from.
+func rebindSessionFolders(ctx context.Context, sessions sessionFolderStore, oldHome, newHome string, log *slog.Logger) {
+	all, err := sessions.ListAllSessions(ctx)
+	if err != nil {
+		log.Warn("memories: sessions not pointed at the moved store", "err", err)
+		return
+	}
+	moved := 0
+	for _, rec := range all {
+		dir := rec.Metadata.ArtifactDir
+		if dir == "" {
+			continue
+		}
+		rel, err := filepath.Rel(oldHome, dir)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			continue // not in the store that moved
+		}
+		if _, err := sessions.UpdateSessionArtifactOutput(ctx, rec.ID, filepath.Join(newHome, rel), rec.OutputType); err != nil {
+			log.Warn("memories: session not pointed at the moved store", "session", rec.ID, "err", err)
+			continue
+		}
+		moved++
+	}
+	if moved > 0 {
+		log.Info("memories: sessions pointed at the moved store", "sessions", moved, "from", oldHome, "to", newHome)
+	}
 }
 
 // moveSessionFilesIntoStore brings the files of sessions from before session

@@ -123,6 +123,17 @@ func (s *Store) SetIndexState(ctx context.Context, item IndexItem, state, errTex
 	return err
 }
 
+// RetryFailedIndexing puts files whose indexing failed back in the queue. A
+// failure is recorded against the content that failed, so without this a file
+// that failed once would never be sent again unless it changed.
+func (s *Store) RetryFailedIndexing(ctx context.Context) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE index_state SET status = 'pending', error = '' WHERE status = ?`, IndexFailed)
+	return err
+}
+
 // ClearIndexState forgets one document, or with attachmentID "" everything, so
 // the next sync sends it all again (a rebuild).
 func (s *Store) ClearIndexState(ctx context.Context, attachmentID string) error {

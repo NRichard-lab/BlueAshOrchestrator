@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -363,6 +364,12 @@ func (a *API) Register(root chi.Router) {
 							budget = max(timeout, 10*time.Minute)
 						}
 						serveWithSetupBudget(next, w, req, budget)
+						return
+					}
+					// Moving, importing or exporting memories copies and hashes as much as
+					// the whole store, which no fixed budget fits.
+					if slices.Contains(controllers.LongMemoriesRoutes, chi.RouteContext(req.Context()).RoutePattern()) {
+						next.ServeHTTP(w, req)
 						return
 					}
 					// An import scan reads every local history.

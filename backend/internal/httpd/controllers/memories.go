@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -149,12 +150,22 @@ func (c *MemoriesController) locateStore(w http.ResponseWriter, r *http.Request)
 	c.storeAction(w, r, func(p string) (memoriessvc.Status, error) { return c.Svc.Locate(r.Context(), p) })
 }
 
+// LongMemoriesRoutes are the routes that copy and hash as much as the whole
+// store. They take as long as the store is large, so the REST time limit does
+// not apply to them.
+var LongMemoriesRoutes = []string{"/api/v1/memories/store/move", "/api/v1/memories/import", "/api/v1/memories/export"}
+
+// longOperation is the context for a move, an import or an export. Once
+// started, these run to the end: a client that went away must not leave a store
+// half moved or an export half written.
+func longOperation(r *http.Request) context.Context { return context.WithoutCancel(r.Context()) }
+
 func (c *MemoriesController) moveStore(w http.ResponseWriter, r *http.Request) {
-	c.storeAction(w, r, func(p string) (memoriessvc.Status, error) { return c.Svc.Move(r.Context(), p) })
+	c.storeAction(w, r, func(p string) (memoriessvc.Status, error) { return c.Svc.Move(longOperation(r), p) })
 }
 
 func (c *MemoriesController) importArtifacts(w http.ResponseWriter, r *http.Request) {
-	report, err := c.Svc.Import(r.Context())
+	report, err := c.Svc.Import(longOperation(r))
 	if err != nil && report.RunID == "" {
 		c.fail(w, r, err)
 		return
@@ -200,7 +211,7 @@ func (c *MemoriesController) export(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
-	manifest, err := store.Export(r.Context(), req.IDs, f)
+	manifest, err := store.Export(longOperation(r), req.IDs, f)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}

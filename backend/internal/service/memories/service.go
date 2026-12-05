@@ -44,6 +44,9 @@ type Config struct {
 	// OnReady is called, in its own goroutine, each time the store has been
 	// opened. The daemon uses it to move the files of earlier sessions in.
 	OnReady func(ctx context.Context, store *memories.Store)
+	// OnMoved is called after the store moved to another folder, before the move
+	// returns, so whatever recorded paths inside the old folder can follow it.
+	OnMoved func(ctx context.Context, oldHome, newHome string)
 	// SessionExists reports whether a session is known. Nil means every id is.
 	SessionExists func(ctx context.Context, id domain.SessionID) bool
 }
@@ -88,6 +91,8 @@ type Service struct {
 	syncing     bool
 	syncAgain   bool
 	closed      bool
+	// syncCancel ends the index sync in flight.
+	syncCancel context.CancelFunc
 	// workCancel and workDone belong to an engine setup or start in flight.
 	workCancel context.CancelFunc
 	workDone   chan struct{}
@@ -203,11 +208,16 @@ func (s *Service) Close(ctx context.Context) {
 	// A start in flight has a server running that s.eng does not name yet.
 	s.cancelEngineWork()
 	s.mu.Lock()
-	eng, store := s.eng, s.store
+	eng, store, cancelSync := s.eng, s.store, s.syncCancel
 	s.eng, s.store = nil, nil
 	s.mu.Unlock()
+	if cancelSync != nil {
+		cancelSync()
+	}
 	if eng != nil {
-		if err := eng.Stop(ctx); err != nil {
+		// Stop runs once. A context that ended early would skip the database
+		// shutdown for good, so it is not the caller's to cancel.
+		if err := eng.Stop(context.WithoutCancel(ctx)); err != nil {
 			s.log.Warn("search engine stop", "err", err)
 		}
 	}
@@ -305,16 +315,30 @@ func (s *Service) Move(ctx context.Context, path string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	oldHome := store.Home()
+	s.mu.Lock()
+	wasRunning := s.eng != nil
+	s.mu.Unlock()
 	s.stopEngine(ctx)
 	if _, err := store.Move(ctx, s.cfg.Pointer, path, s.cfg.Reserved); err != nil {
+		// Nothing moved: the store is where it was, and so is its index.
+		if wasRunning {
+			go s.startEngine(context.WithoutCancel(ctx), false)
+		}
 		return Status{}, err
 	}
+	// The pointer has switched. What follows has to finish whatever happens to
+	// the request, or the new folder would claim an index it does not have.
+	ctx = context.WithoutCancel(ctx)
 	// The engine's database was not copied (it cannot be while it may be open);
 	// the index is rebuilt from the library at the new place.
 	s.stopEngineAndCloseStore(ctx)
 	moved, err := s.Store(ctx)
 	if err != nil {
 		return Status{}, err
+	}
+	if s.cfg.OnMoved != nil {
+		s.cfg.OnMoved(ctx, oldHome, moved.Home())
 	}
 	if err := moved.SetMeta(ctx, "engine_initialized", "false"); err != nil {
 		return Status{}, err
@@ -394,7 +418,8 @@ func (s *Service) EngineSetup(ctx context.Context) error {
 		return err
 	}
 	s.mu.Lock()
-	if s.engineState == EngineInstalling || s.engineState == EngineStarting {
+	if s.eng != nil || s.engineState == EngineInstalling || s.engineState == EngineStarting {
+		// Already set up and running, or on its way.
 		s.mu.Unlock()
 		return nil
 	}
@@ -545,6 +570,14 @@ func (s *Service) setEngine(state, errText string) {
 func (s *Service) startEngine(ctx context.Context, rebuild bool) {
 	s.mu.Lock()
 	if s.closed || s.store == nil || s.eng != nil || s.engineState == EngineStarting {
+		// Nothing to start. A setup that just finished must not leave "installing"
+		// behind: the state says what is true now.
+		if s.engineState == EngineInstalling {
+			s.engineState = EngineStopped
+			if s.eng != nil {
+				s.engineState = EngineRunning
+			}
+		}
 		s.mu.Unlock()
 		return
 	}
@@ -588,22 +621,57 @@ func (s *Service) startEngine(ctx context.Context, rebuild bool) {
 	s.eng, s.engineState = eng, EngineRunning
 	s.mu.Unlock()
 	s.log.Info("search engine running", "url", eng.BaseURL, "created_index", eng.FirstStart)
+	go s.watchEngine(context.WithoutCancel(ctx), eng)
+	// A file that could not be indexed last time gets another try with each start.
+	if err := store.RetryFailedIndexing(ctx); err != nil {
+		s.log.Warn("search index: failed files not queued again", "err", err)
+	}
 	s.Changed()
 }
 
 func (s *Service) stopEngine(ctx context.Context) {
 	s.cancelEngineWork()
 	s.mu.Lock()
-	eng := s.eng
+	eng, cancelSync := s.eng, s.syncCancel
 	s.eng = nil
 	if s.engineState == EngineRunning || s.engineState == EngineError {
 		s.engineState, s.engineErr = EngineStopped, ""
 	}
 	s.mu.Unlock()
+	// The sync talks to this engine. Left running it would see every request
+	// refused and record each remaining file as failed.
+	if cancelSync != nil {
+		cancelSync()
+	}
 	if eng != nil {
-		if err := eng.Stop(ctx); err != nil {
+		// Stop runs once. A request that timed out or a client that went away must
+		// not skip the database shutdown, so the stop is not the caller's to cancel.
+		if err := eng.Stop(context.WithoutCancel(ctx)); err != nil {
 			s.log.Warn("search engine stop", "err", err)
 		}
+	}
+}
+
+// watchEngine notices a server that ends on its own. Without it the service
+// would go on reporting the engine as running, refuse to start another, and
+// leave the database up.
+func (s *Service) watchEngine(ctx context.Context, eng *engine.Engine) {
+	<-eng.Exited()
+	s.mu.Lock()
+	if s.eng != eng {
+		s.mu.Unlock()
+		return // stopped on purpose
+	}
+	s.eng = nil
+	s.engineState, s.engineErr = EngineError, "The search engine stopped unexpectedly. Details are in "+eng.LogPath()
+	cancelSync := s.syncCancel
+	s.mu.Unlock()
+	if cancelSync != nil {
+		cancelSync()
+	}
+	s.log.Warn("search engine exited", "log", eng.LogPath())
+	if err := eng.Stop(ctx); err != nil {
+		s.log.Warn("search engine stop", "err", err)
 	}
 }
 
@@ -626,13 +694,28 @@ func (s *Service) Changed() {
 	go func() {
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-			report, err := engine.Sync(ctx, store, eng)
+			s.mu.Lock()
+			s.syncCancel = cancel
+			stale := s.eng != eng || s.closed
+			s.mu.Unlock()
+			var report engine.SyncReport
+			err := context.Canceled
+			if !stale {
+				report, err = engine.Sync(ctx, store, eng)
+			}
+			stopped := ctx.Err() != nil || stale
 			cancel()
 			now := time.Now().UTC()
 			s.mu.Lock()
+			s.syncCancel = nil
+			if stopped {
+				// Ended with its engine. Nothing was recorded as failed; the next start resumes.
+				err = nil
+				s.syncAgain = false
+			}
 			if err != nil {
 				s.engineErr = "index sync: " + err.Error()
-			} else {
+			} else if !stopped {
 				s.lastSync = &now
 				if strings.HasPrefix(s.engineErr, "index sync: ") {
 					s.engineErr = ""

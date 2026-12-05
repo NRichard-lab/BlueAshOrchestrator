@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories"
 )
@@ -69,6 +70,11 @@ func Sync(ctx context.Context, store *memories.Store, e *Engine) (SyncReport, er
 			if err != nil {
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return report, ctxErr
+				}
+				// The engine went away: this file did not fail, nothing could be sent.
+				// Recording it as failed would keep it out of the index for good.
+				if !e.Running() {
+					return report, fmt.Errorf("the search engine stopped during indexing: %w", err)
 				}
 				if setErr := store.SetIndexState(ctx, item, memories.IndexFailed, err.Error()); setErr != nil {
 					return report, setErr

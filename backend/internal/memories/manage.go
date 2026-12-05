@@ -528,6 +528,25 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 		return Status{}, err
 	}
 	defer s.mu.Unlock()
+	// The target is empty or new, so everything in it after this point was put
+	// there by this move. If the move fails, it is taken away again: the original
+	// is untouched, and a second attempt is not refused for finding leftovers.
+	_, statErr := os.Stat(target)
+	existed, moved := statErr == nil, false
+	defer func() {
+		if moved {
+			return
+		}
+		if !existed {
+			_ = os.RemoveAll(target)
+			return
+		}
+		if entries, err := os.ReadDir(target); err == nil {
+			for _, entry := range entries {
+				_ = os.RemoveAll(filepath.Join(target, entry.Name()))
+			}
+		}
+	}()
 	// Fold the write-ahead log into the catalog file so the copy is one consistent file.
 	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
 		return Status{}, fmt.Errorf("prepare catalog for move: %w", err)
@@ -574,7 +593,7 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 		return nil
 	})
 	if err != nil {
-		return Status{}, fmt.Errorf("move memories: %w (the original at %s is unchanged; the partial copy at %s can be deleted)", err, s.home, target)
+		return Status{}, fmt.Errorf("move memories: %w (the original at %s is unchanged)", err, s.home)
 	}
 	for _, dir := range []string{engineDir, filepath.Join(versionsDir, incomingDir)} {
 		if err := os.MkdirAll(filepath.Join(target, dir), 0o700); err != nil {
@@ -602,6 +621,7 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 	// This folder is the old one now. Writers that waited behind the move are
 	// refused instead of committing into it after it was copied.
 	s.closed.Store(true)
+	moved = true
 	return Inspect(pointer), nil
 }
 

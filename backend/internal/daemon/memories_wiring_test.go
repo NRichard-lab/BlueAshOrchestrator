@@ -177,3 +177,35 @@ func TestEarlierSessionFilesAreMovedOnce(t *testing.T) {
 		t.Fatalf("the session's file in the store = %q, %v", data, err)
 	}
 }
+
+// A session records its folder as a full path. When the store moves, the
+// sessions whose folder was inside it follow; the others are left alone.
+func TestSessionFoldersFollowAMovedStore(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	oldHome, newHome := filepath.Join(root, "First"), filepath.Join(root, "Second")
+	elsewhere := filepath.Join(root, "custom", "s-3")
+	sessions := &fakeSessionFolders{sessions: map[domain.SessionID]domain.SessionRecord{
+		"s-1": {ID: "s-1", Metadata: domain.SessionMetadata{ArtifactDir: filepath.Join(oldHome, "library", "sessions", "s-1")}},
+		"s-2": {ID: "s-2", Metadata: domain.SessionMetadata{ArtifactDir: filepath.Join(oldHome, "library", "sessions", "s-2")}},
+		"s-3": {ID: "s-3", Metadata: domain.SessionMetadata{ArtifactDir: elsewhere}},
+		"s-4": {ID: "s-4"},
+		// A sibling whose name only starts like the old home is not inside it.
+		"s-5": {ID: "s-5", Metadata: domain.SessionMetadata{ArtifactDir: oldHome + "-backup"}},
+	}}
+
+	rebindSessionFolders(ctx, sessions, oldHome, newHome, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	want := map[domain.SessionID]string{
+		"s-1": filepath.Join(newHome, "library", "sessions", "s-1"),
+		"s-2": filepath.Join(newHome, "library", "sessions", "s-2"),
+		"s-3": elsewhere,
+		"s-4": "",
+		"s-5": oldHome + "-backup",
+	}
+	for id, dir := range want {
+		if got := sessions.sessions[id].Metadata.ArtifactDir; got != dir {
+			t.Errorf("%s points at %q, want %q", id, got, dir)
+		}
+	}
+}
