@@ -88,6 +88,9 @@ type Service struct {
 	syncing     bool
 	syncAgain   bool
 	closed      bool
+	// workCancel and workDone belong to an engine setup or start in flight.
+	workCancel context.CancelFunc
+	workDone   chan struct{}
 }
 
 // New returns a service with nothing opened.
@@ -196,6 +199,10 @@ func (s *Service) adoptSetupChoiceLocked(ctx context.Context) {
 func (s *Service) Close(ctx context.Context) {
 	s.mu.Lock()
 	s.closed = true
+	s.mu.Unlock()
+	// A start in flight has a server running that s.eng does not name yet.
+	s.cancelEngineWork()
+	s.mu.Lock()
 	eng, store := s.eng, s.store
 	s.eng, s.store = nil, nil
 	s.mu.Unlock()
@@ -389,16 +396,64 @@ func (s *Service) EngineSetup(ctx context.Context) error {
 		return nil
 	}
 	s.engineState, s.engineErr = EngineInstalling, ""
+	bg := context.WithoutCancel(ctx)
+	work, finish := s.beginEngineWorkLocked(bg)
 	s.mu.Unlock()
 	go func() {
-		bg := context.WithoutCancel(ctx)
-		if err := s.provision(bg); err != nil {
+		err := s.provision(work)
+		stopped := work.Err() != nil
+		finish()
+		switch {
+		case stopped:
+			// Stopped by the user or by shutdown: the half-built runtime is rebuilt by the next setup.
+			s.setEngine(EngineStopped, "")
+		case err != nil:
 			s.setEngine(EngineError, err.Error())
-			return
+		default:
+			s.startEngine(bg, false)
 		}
-		s.startEngine(bg, false)
 	}()
 	return nil
+}
+
+// beginEngineWorkLocked registers an engine setup or start in flight, so that a
+// stop or a shutdown can end it and wait for it. The caller holds s.mu, and
+// calls the returned function when the work is over.
+func (s *Service) beginEngineWorkLocked(parent context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	s.workCancel, s.workDone = cancel, done
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		if s.workDone == done {
+			s.workCancel, s.workDone = nil, nil
+		}
+		s.mu.Unlock()
+		close(done)
+	}
+}
+
+// engineWorkStopTimeout bounds the wait for a cancelled start: ending the
+// server and asking PostgreSQL to shut down cleanly take up to 75 seconds.
+const engineWorkStopTimeout = 2 * time.Minute
+
+// cancelEngineWork ends an engine setup or start in flight and waits until it
+// has let go of its processes. Without it a daemon that shuts down while the
+// engine is starting would leave the server and its database running.
+func (s *Service) cancelEngineWork() {
+	s.mu.Lock()
+	cancel, done := s.workCancel, s.workDone
+	s.mu.Unlock()
+	if cancel == nil {
+		return
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(engineWorkStopTimeout):
+		s.log.Warn("search engine: a start in flight did not stop in time")
+	}
 }
 
 func (s *Service) provision(ctx context.Context) error {
@@ -492,7 +547,9 @@ func (s *Service) startEngine(ctx context.Context, rebuild bool) {
 	}
 	store := s.store
 	s.engineState, s.engineErr = EngineStarting, ""
+	work, finish := s.beginEngineWorkLocked(ctx)
 	s.mu.Unlock()
+	defer finish()
 
 	rt, _, err := engine.Locate(s.cfg.RuntimeRoot)
 	if err != nil {
@@ -500,7 +557,15 @@ func (s *Service) startEngine(ctx context.Context, rebuild bool) {
 		return
 	}
 	initialized, _, _ := store.Meta(ctx, "engine_initialized")
-	eng, err := engine.Start(ctx, engine.Options{Home: store.Home(), Runtime: rt, Initialized: initialized == "true" && !rebuild})
+	// Start ends the server it began when work is cancelled.
+	eng, err := engine.Start(work, engine.Options{Home: store.Home(), Runtime: rt, Initialized: initialized == "true" && !rebuild})
+	if work.Err() != nil {
+		if err == nil {
+			_ = eng.Stop(ctx)
+		}
+		s.setEngine(EngineStopped, "")
+		return
+	}
 	if err != nil {
 		s.setEngine(EngineError, err.Error())
 		return
@@ -524,6 +589,7 @@ func (s *Service) startEngine(ctx context.Context, rebuild bool) {
 }
 
 func (s *Service) stopEngine(ctx context.Context) {
+	s.cancelEngineWork()
 	s.mu.Lock()
 	eng := s.eng
 	s.eng = nil
