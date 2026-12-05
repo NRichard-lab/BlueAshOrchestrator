@@ -25,7 +25,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/reqid"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/telemetrymeta"
 )
 
@@ -39,10 +39,6 @@ type Store interface {
 	GetSessionByClientRequestID(ctx context.Context, id string) (domain.SessionRecord, bool, error)
 	ListSessions(ctx context.Context, project domain.ProjectID) ([]domain.SessionRecord, error)
 	ListAllSessions(ctx context.Context) ([]domain.SessionRecord, error)
-	AddSessionArtifacts(ctx context.Context, id domain.SessionID, registrations []domain.SessionArtifactRegistration, registeredAt time.Time) ([]string, bool, error)
-	ListSessionArtifactsForSessions(ctx context.Context, ids []domain.SessionID) (map[domain.SessionID][]domain.SessionArtifactRecord, error)
-	RemoveSessionArtifact(ctx context.Context, id domain.SessionID, path string) error
-	ClearSessionArtifacts(ctx context.Context, id domain.SessionID) error
 	RenameSession(ctx context.Context, id domain.SessionID, displayName string, updatedAt time.Time) (bool, error)
 	RenameSessionIfDisplayName(ctx context.Context, id domain.SessionID, currentDisplayName, displayName string, updatedAt time.Time) (bool, error)
 	SetSessionPreviewURL(ctx context.Context, id domain.SessionID, previewURL string, updatedAt time.Time) (bool, error)
@@ -274,16 +270,15 @@ type Service struct {
 	// service tests that construct Service directly; ClaimPR degrades to
 	// relying on the poller in that case.
 	outputTypeReconciler outputTypeReconciler
-	// artifactKeeper copies a session's artifacts into the user's Memories store
-	// before anything deletes them. Nil when there is no Memories service.
-	artifactKeeper ArtifactKeeper
 	// artifactDeleter deletes a session's artifact files and version rows. Nil
 	// makes DeleteArtifacts fail rather than delete outside the capture lock.
 	artifactDeleter artifactDeleter
+	// fileRows is where the rows of session files are kept; see rows.
+	fileRows FileRows
 	// artifactTracker lists artifact files with their identity. Nil lists them
 	// by path alone.
 	artifactTracker artifactTracker
-	shareLinks      *sessionartifacts.ShareLinks
+	shareLinks      *sessionfiles.ShareLinks
 	// runsOnComputerLogin reports whether a new session would launch on the
 	// computer's own CLI login rather than a saved account. Nil means always.
 	runsOnComputerLogin func(context.Context, domain.AgentHarness, string) bool
@@ -360,12 +355,15 @@ type Deps struct {
 	// poll tick.
 	OutputTypeReconciler outputTypeReconciler
 	// ArtifactDeleter deletes a session's artifacts; daemon wiring passes the
-	// shared *artifactversions.Capturer so a delete cannot race a capture.
+	// shared *filehistory.Capturer so a delete cannot race a capture.
 	ArtifactDeleter artifactDeleter
+	// FileRows is where the rows of session files are kept. Daemon wiring passes
+	// the Memories catalog. Left nil, the Store is used when it can keep them.
+	FileRows FileRows
 	// ArtifactTracker follows renamed artifact files; daemon wiring passes the
 	// same Capturer. Left nil, files are listed by path with no identity.
 	ArtifactTracker artifactTracker
-	ShareLinks      *sessionartifacts.ShareLinks
+	ShareLinks      *sessionfiles.ShareLinks
 }
 
 // NewWithDeps wires a session service with optional PR-claim dependencies.
@@ -374,7 +372,7 @@ func NewWithDeps(d Deps) *Service {
 	if backgroundContext == nil {
 		backgroundContext = context.Background()
 	}
-	s := &Service{manager: d.Manager, store: d.Store, prClaimer: d.PRClaimer, scm: d.SCM, tracker: d.Tracker, clock: d.Clock, dataDir: d.DataDir, signalCapable: d.SignalCapable, telemetry: d.Telemetry, milestones: d.Milestones, delivery: d.Delivery, logger: d.Logger, backgroundContext: backgroundContext, agentReadiness: d.AgentReadiness, githubIdentity: d.GithubIdentity, titleRefinementSlots: make(chan struct{}, delegatedTaskTitleConcurrency), titleRefinementCancels: map[domain.SessionID]context.CancelFunc{}, outputTypeReconciler: d.OutputTypeReconciler, artifactDeleter: d.ArtifactDeleter, artifactTracker: d.ArtifactTracker, shareLinks: d.ShareLinks}
+	s := &Service{manager: d.Manager, store: d.Store, prClaimer: d.PRClaimer, scm: d.SCM, tracker: d.Tracker, clock: d.Clock, dataDir: d.DataDir, signalCapable: d.SignalCapable, telemetry: d.Telemetry, milestones: d.Milestones, delivery: d.Delivery, logger: d.Logger, backgroundContext: backgroundContext, agentReadiness: d.AgentReadiness, githubIdentity: d.GithubIdentity, titleRefinementSlots: make(chan struct{}, delegatedTaskTitleConcurrency), titleRefinementCancels: map[domain.SessionID]context.CancelFunc{}, outputTypeReconciler: d.OutputTypeReconciler, artifactDeleter: d.ArtifactDeleter, fileRows: d.FileRows, artifactTracker: d.ArtifactTracker, shareLinks: d.ShareLinks}
 	s.terminalTitles, _ = d.Store.(terminalTitleSource)
 	if s.prClaimer == nil {
 		if w, ok := d.Store.(ports.PRClaimer); ok {
@@ -1264,38 +1262,51 @@ func (s *Service) RequestKill(ctx context.Context, id domain.SessionID) (session
 	return result, nil
 }
 
-// ArtifactKeeper copies a session's artifacts into the user's Memories store.
-// It returns nil when no store has been chosen (nothing to keep them in), and
-// an error when a store is configured but the copy did not complete.
-type ArtifactKeeper interface {
-	KeepSession(ctx context.Context, id domain.SessionID) error
+// FileRows is where the rows of session files are kept: which files a session
+// has, and which of them it registered as deliverables. In the daemon it is the
+// Memories catalog; a session's files are a memory.
+type FileRows interface {
+	AddSessionArtifacts(ctx context.Context, id domain.SessionID, registrations []domain.SessionArtifactRegistration, registeredAt time.Time) ([]string, bool, error)
+	ListSessionArtifactsForSessions(ctx context.Context, ids []domain.SessionID) (map[domain.SessionID][]domain.SessionArtifactRecord, error)
+	ClearSessionArtifacts(ctx context.Context, id domain.SessionID) error
+	RemoveSessionArtifact(ctx context.Context, id domain.SessionID, path string) error
 }
 
-// SetArtifactKeeper wires the Memories service after both services exist.
-func (s *Service) SetArtifactKeeper(k ArtifactKeeper) { s.artifactKeeper = k }
+// noFileRows is used when no row store is wired: sessions have no tracked files.
+type noFileRows struct{}
 
-// keepArtifacts copies the session's artifacts into Memories before they are
-// deleted. A configured store that cannot take them stops the deletion: the
-// files in the session folder may be the only copy.
-func (s *Service) keepArtifacts(ctx context.Context, id domain.SessionID) error {
-	if s.artifactKeeper == nil {
-		return nil
+func (noFileRows) AddSessionArtifacts(context.Context, domain.SessionID, []domain.SessionArtifactRegistration, time.Time) ([]string, bool, error) {
+	return nil, false, errors.New("session files are unavailable: no Memories store")
+}
+
+func (noFileRows) ListSessionArtifactsForSessions(context.Context, []domain.SessionID) (map[domain.SessionID][]domain.SessionArtifactRecord, error) {
+	return map[domain.SessionID][]domain.SessionArtifactRecord{}, nil
+}
+
+func (noFileRows) ClearSessionArtifacts(context.Context, domain.SessionID) error { return nil }
+
+func (noFileRows) RemoveSessionArtifact(context.Context, domain.SessionID, string) error { return nil }
+
+// rows returns the session-file row store.
+func (s *Service) rows() FileRows {
+	if s.fileRows != nil {
+		return s.fileRows
 	}
-	if err := s.artifactKeeper.KeepSession(ctx, id); err != nil {
-		return apierr.Conflict("SESSION_ARTIFACTS_NOT_KEPT", "This session's files could not be copied into Memories, so it was not deleted: "+err.Error(), nil)
+	if rows, ok := s.store.(FileRows); ok {
+		return rows
 	}
-	return nil
+	return noFileRows{}
 }
 
 // artifactDeleter deletes a session's artifact files and version rows. The
-// production implementation is *artifactversions.Capturer.
+// production implementation is *filehistory.Capturer.
 type artifactDeleter interface {
 	DeleteSession(ctx context.Context, id domain.SessionID) error
 }
 
 // artifactTracker lists a session's artifact files from its artifact rows and
 // records what changed: a renamed file keeps its row. The production
-// implementation is *artifactversions.Capturer.
+// implementation is *filehistory.Capturer.
 type artifactTracker interface {
 	Track(ctx context.Context, sess domain.SessionRecord, rows []domain.SessionArtifactRecord) ([]domain.SessionArtifactFile, error)
 }
@@ -1306,7 +1317,7 @@ func (s *Service) listArtifacts(ctx context.Context, rec domain.SessionRecord, r
 	if s.artifactTracker != nil {
 		return s.artifactTracker.Track(ctx, rec, rows)
 	}
-	observation, err := sessionartifacts.Observe(ctx, rec.Metadata.ArtifactDir, sessionartifacts.RegisteredPaths(rows))
+	observation, err := sessionfiles.Observe(ctx, rec.Metadata.ArtifactDir, sessionfiles.RegisteredPaths(rows))
 	if err != nil {
 		return nil, err
 	}
@@ -1332,18 +1343,15 @@ func (s *Service) DeleteArtifacts(ctx context.Context, id domain.SessionID) erro
 	if s.artifactDeleter == nil {
 		return fmt.Errorf("delete artifacts %s: no artifact deleter", id)
 	}
-	if err := s.keepArtifacts(ctx, id); err != nil {
-		return err
-	}
 	// The deleter only touches <dataDir>/artifacts/<id>. A row whose files live
 	// elsewhere (written under another data dir) is refused rather than
 	// reported deleted while its files stay where the UI reads them.
-	if stored := rec.Metadata.ArtifactDir; stored != "" && filepath.Clean(stored) != sessionartifacts.Dir(s.dataDir, id) {
+	if stored := rec.Metadata.ArtifactDir; stored != "" && filepath.Clean(stored) != sessionfiles.Dir(s.dataDir, id) {
 		return fmt.Errorf("delete artifacts %s: artifact dir %q is outside the data dir", id, stored)
 	}
 	err = s.artifactDeleter.DeleteSession(ctx, id)
 	if err == nil {
-		err = s.store.ClearSessionArtifacts(ctx, id)
+		err = s.rows().ClearSessionArtifacts(ctx, id)
 	}
 	// Reconcile even after a failure: the files may already be gone while the
 	// version rows were not dropped, and OutputType must follow what is on disk.
@@ -1369,10 +1377,6 @@ func (s *Service) Delete(ctx context.Context, id domain.SessionID, cleanup bool)
 	deleter, ok := s.manager.(sessionDeleteCommander)
 	if !ok {
 		return apierr.NotImplemented("SESSION_DELETE_UNSUPPORTED", "Session deletion is not supported by this daemon")
-	}
-	// Before the record goes: the copy takes its title and project from it.
-	if err := s.keepArtifacts(ctx, id); err != nil {
-		return err
 	}
 	if err := deleter.DeleteSession(ctx, id, cleanup); err != nil {
 		return toAPIError(err)
@@ -1423,14 +1427,16 @@ func (s *Service) DeleteExpired(ctx context.Context, days int) error {
 // deleteArtifactDir removes a deleted session's artifact directory. Failures
 // are logged, not returned: the record is already gone.
 func (s *Service) deleteArtifactDir(ctx context.Context, id domain.SessionID) {
-	dir := sessionartifacts.Dir(s.dataDir, id)
+	dir := sessionfiles.Dir(s.dataDir, id)
 	if s.artifactDeleter == nil || dir == "" {
 		return
 	}
 	// The deleter waits out an in-flight capture, then leaves an empty
 	// directory for a restore that cannot happen now, so remove that too.
 	err := s.artifactDeleter.DeleteSession(ctx, id)
-	if err == nil {
+	// In the Memories store the folder is the session's memory, which outlives
+	// the session; only the old per-session directory is removed.
+	if err == nil && !sessionfiles.Managed() {
 		err = os.Remove(dir)
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) && s.logger != nil {
@@ -1742,7 +1748,7 @@ func (s *Service) sessionsFromRecords(ctx context.Context, filtered []domain.Ses
 	if err != nil {
 		return nil, fmt.Errorf("list interrupted sessions: %w", err)
 	}
-	artifactsBySession, err := s.store.ListSessionArtifactsForSessions(ctx, ids)
+	artifactsBySession, err := s.rows().ListSessionArtifactsForSessions(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list session artifacts: %w", err)
 	}
@@ -1878,7 +1884,7 @@ func (s *Service) toSessionWithFacts(ctx context.Context, rec domain.SessionReco
 	// self-healing writes, not a recurring per-read cost.
 	backfilledArtifactDir := false
 	if rec.Metadata.ArtifactDir == "" {
-		if dir := sessionartifacts.Dir(s.dataDir, rec.ID); dir != "" {
+		if dir := sessionfiles.Dir(s.dataDir, rec.ID); dir != "" {
 			rec.Metadata.ArtifactDir = dir
 			backfilledArtifactDir = true
 		}
@@ -1897,7 +1903,7 @@ func (s *Service) toSessionWithFacts(ctx context.Context, rec domain.SessionReco
 		// Reflect the repair in this response's OutputType too, not just
 		// future ones: the persisted write below lands asynchronously
 		// relative to this read.
-		rec.OutputType = sessionartifacts.DeriveOutputType(len(prs), len(artifactFiles))
+		rec.OutputType = sessionfiles.DeriveOutputType(len(prs), len(artifactFiles))
 		if s.outputTypeReconciler != nil {
 			if err := s.outputTypeReconciler.ReconcileSessionOutputType(ctx, rec.ID); err != nil && s.logger != nil {
 				s.logger.Warn("reconcile output type on read", "session", rec.ID, "err", err)
@@ -2267,7 +2273,7 @@ func (s *Service) toSession(ctx context.Context, rec domain.SessionRecord) (doma
 	if err != nil {
 		return domain.Session{}, fmt.Errorf("interrupted turn %s: %w", rec.ID, err)
 	}
-	artifacts, err := s.store.ListSessionArtifactsForSessions(ctx, []domain.SessionID{rec.ID})
+	artifacts, err := s.rows().ListSessionArtifactsForSessions(ctx, []domain.SessionID{rec.ID})
 	if err != nil {
 		return domain.Session{}, fmt.Errorf("list session artifacts %s: %w", rec.ID, err)
 	}

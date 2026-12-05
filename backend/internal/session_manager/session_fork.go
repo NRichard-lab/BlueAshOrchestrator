@@ -14,7 +14,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/workspace/forkseed"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // forkSeedApplier writes a fork source's captured files into the fork.
@@ -127,11 +127,15 @@ func (m *Manager) copyForkArtifacts(ctx context.Context, source domain.SessionID
 	if source == "" {
 		return nil
 	}
-	if err := copyTree(ctx, m.artifactDir(source), dst, sessionartifacts.VersionsDir, nil); err != nil {
+	if err := copyTree(ctx, m.artifactDir(source), dst, sessionfiles.VersionsDir, nil); err != nil {
 		return fmt.Errorf("copy artifacts of %s: %w", source, err)
 	}
 	return nil
 }
+
+// FileVersionLister lists the recorded versions of session files. In the
+// daemon it is the Memories catalog.
+type FileVersionLister = artifactVersionLister
 
 type artifactVersionLister interface {
 	ListSessionArtifactVersions(ctx context.Context, id domain.SessionID, path string) ([]domain.SessionArtifactVersion, error)
@@ -151,7 +155,7 @@ func (m *Manager) copyForkArtifactsAsOf(ctx context.Context, source domain.Sessi
 	// path it had, even one a later turn renamed or edited past the version
 	// limit. Turns from before it was kept go by the version store.
 	if turnID != "" {
-		files, found, err := sessionartifacts.TurnArtifacts(src, turnID)
+		files, found, err := sessionfiles.TurnArtifacts(src, turnID)
 		if err != nil {
 			return err
 		}
@@ -159,7 +163,10 @@ func (m *Manager) copyForkArtifactsAsOf(ctx context.Context, source domain.Sessi
 			return copyTurnArtifacts(ctx, src, dst, files)
 		}
 	}
-	lister, _ := m.store.(artifactVersionLister)
+	lister := m.fileVersions
+	if lister == nil {
+		lister, _ = m.store.(artifactVersionLister)
+	}
 	// Every path the session has had: the files there now, and any saved
 	// in the version store, which keeps deleted ones.
 	paths := map[string]bool{}
@@ -174,7 +181,7 @@ func (m *Manager) copyForkArtifactsAsOf(ctx context.Context, source domain.Sessi
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() && rel == sessionartifacts.VersionsDir {
+		if entry.IsDir() && rel == sessionfiles.VersionsDir {
 			return filepath.SkipDir
 		}
 		if entry.Type().IsRegular() {
@@ -213,7 +220,7 @@ func copyTurnArtifacts(ctx context.Context, src, dst string, files map[string]st
 		if !filepath.IsLocal(local) {
 			continue
 		}
-		if err := copyRegularFileMkdir(sessionartifacts.KeptBlobPath(src, sum), filepath.Join(dst, local)); err != nil {
+		if err := copyRegularFileMkdir(sessionfiles.KeptBlobPath(src, sum), filepath.Join(dst, local)); err != nil {
 			return fmt.Errorf("copy artifact %s: %w", rel, err)
 		}
 	}
@@ -256,7 +263,7 @@ func (m *Manager) copyArtifactAsOf(ctx context.Context, lister artifactVersionLi
 	if chosen == nil {
 		return nil // first written after that turn
 	}
-	blob := filepath.Join(src, sessionartifacts.VersionsDir, "blobs", chosen.SHA256[:2], chosen.SHA256)
+	blob := sessionfiles.VersionBlobPath(src, chosen.SHA256)
 	return copyRegularFileMkdir(blob, target)
 }
 

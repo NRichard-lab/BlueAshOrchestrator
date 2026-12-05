@@ -2,7 +2,7 @@
 // files. Once a file has settled on new content, the Capturer copies it into a
 // content-addressed blob store inside the session's artifact directory and
 // records it as the file's next version.
-package artifactversions
+package filehistory
 
 import (
 	"cmp"
@@ -23,7 +23,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/attachmentstore"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	previewutil "github.com/aoagents/agent-orchestrator/backend/internal/preview"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 const (
@@ -41,7 +41,15 @@ const (
 // ErrUnsettled reports a file that changed while it was being captured.
 var ErrUnsettled = errors.New("artifact file changed during capture")
 
+// Store is where the rows of session files and their versions are kept: the
+// Memories catalog, through memories.SessionFiles.
+type Store = versionStore
+
 type versionStore interface {
+	AddSessionArtifacts(ctx context.Context, id domain.SessionID, registrations []domain.SessionArtifactRegistration, registeredAt time.Time) ([]string, bool, error)
+	ListSessionArtifactsForSessions(ctx context.Context, ids []domain.SessionID) (map[domain.SessionID][]domain.SessionArtifactRecord, error)
+	ClearSessionArtifacts(ctx context.Context, id domain.SessionID) error
+	RemoveSessionArtifact(ctx context.Context, id domain.SessionID, path string) error
 	ListLatestSessionArtifactVersions(ctx context.Context, id domain.SessionID) ([]domain.SessionArtifactVersion, error)
 	AppendSessionArtifactVersion(ctx context.Context, v domain.SessionArtifactVersion, keep int) (domain.SessionArtifactVersion, []string, error)
 	ListSessionArtifactVersions(ctx context.Context, id domain.SessionID, path string) ([]domain.SessionArtifactVersion, error)
@@ -102,6 +110,9 @@ type Capturer struct {
 // New builds a Capturer. dataDir resolves the artifact directory of a session
 // stored without one.
 func New(store versionStore, dataDir string, logger *slog.Logger) *Capturer {
+	if store == nil {
+		store = unavailableStore{}
+	}
 	return &Capturer{
 		store:    store,
 		dataDir:  dataDir,
@@ -113,13 +124,31 @@ func New(store versionStore, dataDir string, logger *slog.Logger) *Capturer {
 	}
 }
 
+// SetStore replaces the row store. The daemon calls it once, before any
+// session is tracked, with the Memories catalog.
+func (c *Capturer) SetStore(store Store) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.store = store
+}
+
+// Rows returns the row store, for the services that list and register session files.
+func (c *Capturer) Rows() Store {
+	if c == nil {
+		return unavailableStore{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.store
+}
+
 // CaptureSession records a new version of each artifact file of sess that
 // has settled on new content. A file that fails to capture is logged and
 // retried on a later call; it does not stop the others.
 func (c *Capturer) CaptureSession(ctx context.Context, sess domain.SessionRecord) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionartifacts.Dir(c.dataDir, sess.ID))
+	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionfiles.Dir(c.dataDir, sess.ID))
 	// Track first, so a renamed file's history is at its new path before its
 	// content is compared with its latest version.
 	rows, err := c.store.ListSessionArtifacts(ctx, sess.ID)
@@ -129,7 +158,7 @@ func (c *Capturer) CaptureSession(ctx context.Context, sess domain.SessionRecord
 	files, err := c.track(ctx, sess, rows)
 	if err != nil {
 		c.logger.Debug("artifact versions: track failed", "session", sess.ID, "err", err)
-		if files, err = sessionartifacts.List(ctx, dir); err != nil {
+		if files, err = sessionfiles.List(ctx, dir); err != nil {
 			return err
 		}
 	}
@@ -146,12 +175,11 @@ func (c *Capturer) CaptureSession(ctx context.Context, sess domain.SessionRecord
 	for _, v := range latestRows {
 		latest[v.Path] = v
 	}
-	root, err := os.OpenRoot(dir)
+	blobs, err := openBlobs(dir)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
-	blobs := blobStore{root: root}
+	defer blobs.close()
 	if !c.swept[sess.ID] {
 		if err := blobs.sweep(); err != nil {
 			c.logger.Debug("artifact versions: sweep failed", "session", sess.ID, "err", err)
@@ -228,12 +256,11 @@ func (c *Capturer) removeFreed(ctx context.Context, sess domain.SessionRecord) {
 	if len(sums) == 0 {
 		return
 	}
-	root, err := os.OpenRoot(cmp.Or(sess.Metadata.ArtifactDir, sessionartifacts.Dir(c.dataDir, sess.ID)))
+	blobs, err := openBlobs(cmp.Or(sess.Metadata.ArtifactDir, sessionfiles.Dir(c.dataDir, sess.ID)))
 	if err != nil {
 		return
 	}
-	defer func() { _ = root.Close() }()
-	blobs := blobStore{root: root}
+	defer blobs.close()
 	removed := make(map[string]bool, len(sums))
 	for _, sum := range sums {
 		if !removed[sum] {
@@ -246,8 +273,8 @@ func (c *Capturer) removeFreed(ctx context.Context, sess domain.SessionRecord) {
 func (c *Capturer) track(ctx context.Context, sess domain.SessionRecord, rows []domain.SessionArtifactRecord) ([]domain.SessionArtifactFile, error) {
 	c.trackMu.Lock()
 	defer c.trackMu.Unlock()
-	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionartifacts.Dir(c.dataDir, sess.ID))
-	observation, err := sessionartifacts.Observe(ctx, dir, sessionartifacts.RegisteredPaths(rows))
+	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionfiles.Dir(c.dataDir, sess.ID))
+	observation, err := sessionfiles.Observe(ctx, dir, sessionfiles.RegisteredPaths(rows))
 	if err != nil {
 		return nil, err
 	}
@@ -389,8 +416,8 @@ func (c *Capturer) Snapshot(ctx context.Context, sess domain.SessionRecord, relP
 // turn can copy the artifacts as that turn left them. A file too large to
 // version, or one changing while it is read, is skipped.
 func (c *Capturer) SnapshotSession(ctx context.Context, sess domain.SessionRecord) error {
-	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionartifacts.Dir(c.dataDir, sess.ID))
-	files, err := sessionartifacts.List(ctx, dir)
+	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionfiles.Dir(c.dataDir, sess.ID))
+	files, err := sessionfiles.List(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -409,7 +436,7 @@ func (c *Capturer) SnapshotSession(ctx context.Context, sess domain.SessionRecor
 func (c *Capturer) recordNow(ctx context.Context, sess domain.SessionRecord, relPath string, w writer, settle time.Duration) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionartifacts.Dir(c.dataDir, sess.ID))
+	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionfiles.Dir(c.dataDir, sess.ID))
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return "", err
@@ -435,7 +462,12 @@ func (c *Capturer) recordNow(ctx context.Context, sess domain.SessionRecord, rel
 		return "", nil
 	}
 	obs := observation{size: info.Size(), mtime: info.ModTime().UnixNano()}
-	sum, _, err := c.capture(ctx, sess.ID, dir, blobStore{root: root}, relPath, obs, last, len(rows) > 0, w)
+	blobs, err := openBlobs(dir)
+	if err != nil {
+		return "", err
+	}
+	defer blobs.close()
+	sum, _, err := c.capture(ctx, sess.ID, dir, blobs, relPath, obs, last, len(rows) > 0, w)
 	if err != nil {
 		return "", err
 	}
@@ -450,11 +482,11 @@ func (c *Capturer) List(ctx context.Context, id domain.SessionID, relPath string
 
 // ReadVersion returns the content of v from the session's blob store.
 func (c *Capturer) ReadVersion(sess domain.SessionRecord, v domain.SessionArtifactVersion) ([]byte, error) {
-	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionartifacts.Dir(c.dataDir, sess.ID))
-	root, err := os.OpenRoot(dir)
+	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionfiles.Dir(c.dataDir, sess.ID))
+	blobs, err := openBlobs(dir)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = root.Close() }()
-	return blobStore{root: root}.read(v.SHA256, MaxFileBytes)
+	defer blobs.close()
+	return blobs.read(v.SHA256, MaxFileBytes)
 }

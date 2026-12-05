@@ -32,7 +32,10 @@ CREATE TABLE memories (
   created_at        TIMESTAMP NOT NULL,
   updated_at        TIMESTAMP NOT NULL,
   deleted_at        TIMESTAMP,
-  trash_path        TEXT NOT NULL DEFAULT ''
+  trash_path        TEXT NOT NULL DEFAULT '',
+  -- Where the memory's files are, relative to library/. Empty means the
+  -- default, <scope>/<id>. A session's memory has a folder named by the session.
+  folder            TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_memories_scope ON memories(scope_kind, scope_id);
 CREATE INDEX idx_memories_session ON memories(origin_session_id);
@@ -49,6 +52,17 @@ CREATE TABLE attachments (
   mtime_ns       INTEGER NOT NULL,
   previous_paths TEXT NOT NULL DEFAULT '[]',
   registered     INTEGER NOT NULL DEFAULT 1,
+  registered_at  TIMESTAMP,
+  -- The file last seen at rel_path, so a rename made outside the app keeps the
+  -- attachment's id, history and share link. All zero when no file is there.
+  file_dev        INTEGER NOT NULL DEFAULT 0,
+  file_ino        INTEGER NOT NULL DEFAULT 0,
+  file_birth      INTEGER NOT NULL DEFAULT 0,
+  file_generation INTEGER NOT NULL DEFAULT 0,
+  file_mtime      INTEGER NOT NULL DEFAULT 0,
+  -- 1 for a file tracked in a session's folder; such a row exists before its
+  -- content has been recorded as a version.
+  tracked        INTEGER NOT NULL DEFAULT 0,
   created_at     TIMESTAMP NOT NULL,
   deleted_at     TIMESTAMP,
   UNIQUE (memory_id, rel_path)

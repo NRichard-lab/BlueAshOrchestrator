@@ -18,6 +18,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories"
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories/engine"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // Engine states reported to clients.
@@ -562,35 +563,51 @@ func (s *Service) Changed() {
 	}()
 }
 
-// KeepSession copies a session's artifacts into the store, so they outlive
-// the session. It returns nil when no store has been chosen: there is nowhere
-// to keep them, and the feature is off. With a store configured it returns an
-// error unless every file is safely in it, so a caller about to delete the
-// session's folder can stop.
-func (s *Service) KeepSession(ctx context.Context, id domain.SessionID) error {
-	if memories.Inspect(s.cfg.Pointer).State == memories.StateUnconfigured {
-		return nil
+// ---- session files
+
+// SessionFiles is the row store for the files of sessions. A session's
+// deliverables are a memory: this is the only place their rows are kept.
+func (s *Service) SessionFiles() memories.SessionFiles {
+	return memories.SessionFiles{Open: s.Store, Ensure: s.ensureSessionMemory}
+}
+
+func (s *Service) ensureSessionMemory(ctx context.Context, store *memories.Store, id domain.SessionID, create bool) (string, bool, error) {
+	m, ok, err := store.SessionMemory(ctx, id)
+	if err != nil || ok || !create {
+		return m.ID, ok, err
 	}
-	store, err := s.Store(ctx)
+	session := memories.LegacySession{ID: string(id)}
+	if catalog, err := memories.ReadLegacySessionCatalog(ctx, s.cfg.DataDir, string(id)); err == nil {
+		if found, ok := catalog.Sessions[string(id)]; ok {
+			session = found
+		}
+	}
+	// The folder is named by the session, wherever the session row says it is.
+	session.ArtifactDir = ""
+	m, err = store.CreateSessionMemory(ctx, s.cfg.DataDir, session)
 	if err != nil {
-		return err
+		return "", false, err
 	}
-	catalog, err := memories.ReadLegacySessionCatalog(ctx, s.cfg.DataDir, string(id))
-	if err != nil {
-		// Without the database the files are still kept, under Recovered.
-		s.log.Warn("memories: session rows not readable, keeping files only", "session", id, "err", err)
-		catalog = nil
+	return m.ID, true, nil
+}
+
+// SessionLayout says where session files live: in the store, or nowhere. When
+// memories cannot be used a session has no folder; nothing is written elsewhere.
+func (s *Service) SessionLayout() *sessionfiles.Layout {
+	return &sessionfiles.Layout{
+		Dir: func(id domain.SessionID) string {
+			store, err := s.Store(context.Background())
+			if err != nil || store.ReadOnly() {
+				return ""
+			}
+			return store.SessionDir(string(id))
+		},
+		BlobRoot: func() string {
+			store, err := s.Store(context.Background())
+			if err != nil {
+				return ""
+			}
+			return store.BlobRoot()
+		},
 	}
-	report, err := store.ImportSession(ctx, s.cfg.DataDir, string(id), catalog)
-	if err != nil {
-		return err
-	}
-	if len(report.Failures) > 0 {
-		f := report.Failures[0]
-		return fmt.Errorf("%d file(s) could not be copied into Memories, first %s: %s", len(report.Failures), f.Path, f.Error)
-	}
-	if report.FilesImported > 0 || report.VersionsImported > 0 {
-		s.Changed()
-	}
-	return nil
 }

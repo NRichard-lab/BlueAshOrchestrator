@@ -223,6 +223,9 @@ func (s *Store) importSession(ctx context.Context, report *ImportReport, catalog
 		OriginKind:      OriginImport,
 		OriginSessionID: sessionID,
 		OriginHarness:   session.Harness,
+		// The same folder a live session's files are in, so a session that is still
+		// open after the import carries on in the place its files were copied to.
+		Folder: SessionFolder(sessionID),
 	}
 	switch {
 	case !known:

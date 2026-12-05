@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/workspace/forkseed"
-	"github.com/aoagents/agent-orchestrator/backend/internal/artifactversions"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/filehistory"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
@@ -121,7 +121,7 @@ func (f forkSpawner) Spawn(ctx context.Context, cfg ports.SpawnConfig) (domain.S
 }
 
 // wireSessionFork builds the session fork service and its hooks.
-func wireSessionFork(store *sqlite.Store, sessionSvc *sessionsvc.Service, mgr sessionLifecycle, chat *chatsvc.Service, drivers ports.ChatDriverRegistry, accounts sessionfork.Accounts, artifacts *artifactversions.Capturer, messenger ports.AgentMessenger, log *slog.Logger) *sessionfork.Service {
+func wireSessionFork(store *sqlite.Store, sessionSvc *sessionsvc.Service, mgr sessionLifecycle, chat *chatsvc.Service, drivers ports.ChatDriverRegistry, accounts sessionfork.Accounts, artifacts *filehistory.Capturer, messenger ports.AgentMessenger, log *slog.Logger) *sessionfork.Service {
 	const enabled = true
 	terminal, _ := mgr.(terminalForkSources)
 	svc := sessionfork.New(sessionfork.Deps{

@@ -18,12 +18,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/artifactversions"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/filehistory"
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd"
 	previewutil "github.com/aoagents/agent-orchestrator/backend/internal/preview"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/memoriestest"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
 )
 
@@ -239,8 +240,8 @@ func TestArtifactVersionRestoreWritesNothingWhenTheCurrentContentCannotBeKept(t 
 		wantStatus int
 		wantCode   string
 	}{
-		"agent still writing": {artifactversions.ErrUnsettled, http.StatusConflict, "ARTIFACT_FILE_STALE"},
-		"file too large":      {artifactversions.ErrTooLarge, http.StatusBadRequest, "ARTIFACT_FILE_TOO_LARGE"},
+		"agent still writing": {filehistory.ErrUnsettled, http.StatusConflict, "ARTIFACT_FILE_STALE"},
+		"file too large":      {filehistory.ErrTooLarge, http.StatusBadRequest, "ARTIFACT_FILE_TOO_LARGE"},
 		"blob store failure":  {errors.New("disk full"), http.StatusInternalServerError, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -544,11 +545,13 @@ func TestArtifactVersionRestoreIsByteExactForAnyBinaryType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := sessionartifacts.Dir(dataDir, rec.ID)
+	// Session files are a memory: rows, folder and version content are in the store.
+	fileRows, _ := memoriestest.SessionStore(t, t.TempDir(), dataDir)
+	dir := sessionfiles.Dir(dataDir, rec.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	capturer := artifactversions.New(store, dataDir, nil)
+	capturer := filehistory.New(fileRows, dataDir, nil)
 	mtime := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	write := func(name string, content []byte) {
 		t.Helper()
@@ -579,7 +582,7 @@ func TestArtifactVersionRestoreIsByteExactForAnyBinaryType(t *testing.T) {
 		write(name, append(older(name), []byte("newer")...))
 	}
 	capture()
-	files, err := sessionartifacts.List(ctx, dir)
+	files, err := sessionfiles.List(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +605,7 @@ func TestArtifactVersionRestoreIsByteExactForAnyBinaryType(t *testing.T) {
 		if data, _ := os.ReadFile(filepath.Join(dir, name)); !bytes.Equal(data, older(name)) {
 			t.Fatalf("%s: restored %q, want %q", name, data, older(name))
 		}
-		kept, err := store.ListSessionArtifactVersions(ctx, rec.ID, name)
+		kept, err := fileRows.ListSessionArtifactVersions(ctx, rec.ID, name)
 		if err != nil || len(kept) != 3 || kept[0].RestoredFrom != 1 {
 			t.Fatalf("%s: versions = %+v err=%v, want a restore of version 1 on top", name, kept, err)
 		}

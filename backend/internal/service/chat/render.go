@@ -23,7 +23,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/renderpage"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 const (
@@ -210,7 +210,7 @@ func (s *Service) SaveRenderAsArtifact(ctx context.Context, id domain.SessionID,
 	}
 	dir := record.Metadata.ArtifactDir
 	if dir == "" {
-		dir = sessionartifacts.Dir(s.dataDir, id)
+		dir = sessionfiles.Dir(s.dataDir, id)
 	}
 	if dir == "" {
 		return RenderArtifact{}, errors.New("the session has no artifact directory")

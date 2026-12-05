@@ -9,7 +9,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // ArtifactRegistration is the outcome of RegisterArtifacts. OtherFiles counts
@@ -31,25 +31,25 @@ func (s *Service) RegisterArtifacts(ctx context.Context, id domain.SessionID, re
 	if err != nil {
 		return ArtifactRegistration{}, err
 	}
-	dir := cmp.Or(rec.Metadata.ArtifactDir, sessionartifacts.Dir(s.dataDir, id))
+	dir := cmp.Or(rec.Metadata.ArtifactDir, sessionfiles.Dir(s.dataDir, id))
 	paths := make([]string, 0, len(references))
 	registrations := make([]domain.SessionArtifactRegistration, 0, len(references))
 	for _, reference := range references {
-		registration, err := sessionartifacts.Registrable(dir, reference)
+		registration, err := sessionfiles.Registrable(dir, reference)
 		if err != nil {
 			return ArtifactRegistration{}, registrationError(reference, err)
 		}
 		paths = append(paths, registration.Path)
 		registrations = append(registrations, registration)
 	}
-	registered, found, err := s.store.AddSessionArtifacts(ctx, id, registrations, s.clock())
+	registered, found, err := s.rows().AddSessionArtifacts(ctx, id, registrations, s.clock())
 	if err != nil {
 		return ArtifactRegistration{}, err
 	}
 	if !found {
 		return ArtifactRegistration{}, apierr.NotFound("SESSION_NOT_FOUND", "Unknown session")
 	}
-	files, err := sessionartifacts.ListRegistered(ctx, dir, registered)
+	files, err := sessionfiles.ListRegistered(ctx, dir, registered)
 	if err != nil {
 		return ArtifactRegistration{}, fmt.Errorf("list artifacts of %s: %w", id, err)
 	}
@@ -63,31 +63,21 @@ func (s *Service) RegisterArtifacts(ctx context.Context, id domain.SessionID, re
 			result.OtherRootFiles = append(result.OtherRootFiles, file.Path)
 		}
 	}
-	// A registered deliverable is kept as a memory, so it outlives the session.
-	// Best effort here: deleting the session copies again and insists on it.
-	if s.artifactKeeper != nil {
-		keeper, background := s.artifactKeeper, context.WithoutCancel(ctx)
-		go func() {
-			if err := keeper.KeepSession(background, id); err != nil && s.logger != nil {
-				s.logger.Warn("keep registered artifacts as memories", "session", id, "err", err)
-			}
-		}()
-	}
 	return result, nil
 }
 
 // UnregisterArtifact forgets one registered path, after the user deleted it.
 func (s *Service) UnregisterArtifact(ctx context.Context, id domain.SessionID, path string) error {
-	return s.store.RemoveSessionArtifact(ctx, id, path)
+	return s.rows().RemoveSessionArtifact(ctx, id, path)
 }
 
 func registrationError(reference string, err error) error {
 	switch {
-	case errors.Is(err, sessionartifacts.ErrOutsideDir):
+	case errors.Is(err, sessionfiles.ErrOutsideDir):
 		return apierr.Invalid("ARTIFACT_PATH_OUTSIDE_DIR", reference+" is not in the session's artifact directory.", nil)
-	case errors.Is(err, sessionartifacts.ErrNotFound):
+	case errors.Is(err, sessionfiles.ErrNotFound):
 		return apierr.NotFound("ARTIFACT_FILE_NOT_FOUND", reference+" does not exist in the session's artifact directory.")
-	case errors.Is(err, sessionartifacts.ErrNotRegistrable):
+	case errors.Is(err, sessionfiles.ErrNotRegistrable):
 		return apierr.Invalid("ARTIFACT_NOT_REGISTRABLE", reference+" is not a file or a bundle directory.", nil)
 	}
 	return err

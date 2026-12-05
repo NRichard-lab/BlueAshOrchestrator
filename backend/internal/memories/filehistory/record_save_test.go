@@ -1,4 +1,4 @@
-package artifactversions
+package filehistory
 
 import (
 	"testing"

@@ -30,7 +30,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 	"github.com/aoagents/agent-orchestrator/backend/internal/providerkeys"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/sessionguard"
 	"github.com/aoagents/agent-orchestrator/backend/internal/skillassets"
 	"github.com/aoagents/agent-orchestrator/backend/internal/termtheme"
@@ -429,6 +429,7 @@ type conversationSettingsStore interface {
 // Manager coordinates internal session spawn, restore, kill, and cleanup over
 // the outbound ports. User-facing read-model assembly lives in the service package.
 type Manager struct {
+	fileVersions artifactVersionLister
 	runtime   runtimeController
 	agents    ports.AgentResolver
 	workspace ports.Workspace
@@ -914,6 +915,9 @@ const (
 
 // Deps are the collaborators a Session Manager needs; New wires them together.
 type Deps struct {
+	// FileVersions lists the recorded versions of session files, for a fork
+	// that copies them as an earlier turn left them.
+	FileVersions FileVersionLister
 	Runtime   runtimeController
 	Agents    ports.AgentResolver
 	Workspace ports.Workspace
@@ -992,6 +996,7 @@ func (m *Manager) WaitAgentSwitchWorkers(ctx context.Context) error {
 // time.Now when Deps.Clock is nil.
 func New(d Deps) *Manager {
 	m := &Manager{
+		fileVersions:                   d.FileVersions,
 		runtime:                        d.Runtime,
 		agents:                         d.Agents,
 		workspace:                      d.Workspace,
@@ -6648,7 +6653,7 @@ func (m *Manager) systemPromptDir(id domain.SessionID) string {
 }
 
 func (m *Manager) artifactDir(id domain.SessionID) string {
-	return sessionartifacts.Dir(m.dataDir, id)
+	return sessionfiles.Dir(m.dataDir, id)
 }
 
 func (m *Manager) reserveArtifactDir(id domain.SessionID) string {
@@ -6665,6 +6670,14 @@ func (m *Manager) reserveArtifactDir(id domain.SessionID) string {
 func (m *Manager) cleanupArtifactDir(id domain.SessionID) {
 	dir := m.artifactDir(id)
 	if dir == "" {
+		return
+	}
+	if sessionfiles.Managed() {
+		// The folder is in the user's Memories store. A spawn that failed made at
+		// most an empty folder; remove that and nothing else.
+		if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			m.logger.Debug("session folder left in place after a failed spawn", "session", id, "path", dir, "err", err)
+		}
 		return
 	}
 	if err := os.RemoveAll(dir); err != nil {

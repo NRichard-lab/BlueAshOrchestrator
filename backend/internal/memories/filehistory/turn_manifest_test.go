@@ -1,4 +1,4 @@
-package artifactversions
+package filehistory
 
 import (
 	"fmt"
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // A turn's artifacts stay readable however a later turn changes them. The
@@ -22,7 +22,7 @@ func TestSnapshotTurnKeepsArtifactsALaterTurnRenamesOrReplaces(t *testing.T) {
 	h.write("scratch.txt", "scratch")
 	track := func() {
 		t.Helper()
-		rows, err := h.store.ListSessionArtifacts(h.ctx, h.sess.ID)
+		rows, err := h.rows.ListSessionArtifacts(h.ctx, h.sess.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,12 +49,12 @@ func TestSnapshotTurnKeepsArtifactsALaterTurnRenamesOrReplaces(t *testing.T) {
 	if vs := h.versions("page.html"); len(vs) != 0 {
 		t.Fatalf("precondition: page.html's history didn't move with it: %+v", vs)
 	}
-	files, found, err := sessionartifacts.TurnArtifacts(h.dir, "turn-b")
+	files, found, err := sessionfiles.TurnArtifacts(h.dir, "turn-b")
 	if err != nil || !found {
 		t.Fatalf("turn artifacts = %v, %v", found, err)
 	}
 	for path, want := range map[string]string{"report.md": "q3 report", "page.html": "<p>one</p>", "notes.md": "notes", "scratch.txt": "scratch"} {
-		got, err := os.ReadFile(sessionartifacts.KeptBlobPath(h.dir, files[path]))
+		got, err := os.ReadFile(sessionfiles.KeptBlobPath(h.dir, files[path]))
 		if err != nil || string(got) != want {
 			t.Errorf("%s = %q, %v; want %q", path, got, err, want)
 		}
@@ -62,7 +62,7 @@ func TestSnapshotTurnKeepsArtifactsALaterTurnRenamesOrReplaces(t *testing.T) {
 	if _, ok := files["final.html"]; ok {
 		t.Error("a path first seen after the turn is in its list")
 	}
-	if _, found, _ := sessionartifacts.TurnArtifacts(h.dir, "turn-unknown"); found {
+	if _, found, _ := sessionfiles.TurnArtifacts(h.dir, "turn-unknown"); found {
 		t.Error("a turn with nothing kept reports a list")
 	}
 }
@@ -83,7 +83,7 @@ func TestSnapshotTurnKeepsOnlyTheLatestTurns(t *testing.T) {
 		}
 	}
 	for i := 1; i <= total; i++ {
-		_, found, err := sessionartifacts.TurnArtifacts(h.dir, fmt.Sprintf("turn-%d", i))
+		_, found, err := sessionfiles.TurnArtifacts(h.dir, fmt.Sprintf("turn-%d", i))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,11 +91,11 @@ func TestSnapshotTurnKeepsOnlyTheLatestTurns(t *testing.T) {
 			t.Errorf("turn-%d kept = %v, want %v", i, found, want)
 		}
 	}
-	if _, err := os.Stat(sessionartifacts.KeptBlobPath(h.dir, sum("report as turn 1 started"))); !os.IsNotExist(err) {
+	if _, err := os.Stat(sessionfiles.KeptBlobPath(h.dir, sum("report as turn 1 started"))); !os.IsNotExist(err) {
 		t.Errorf("content only a dropped turn named is still kept: %v", err)
 	}
 	for _, body := range []string{fmt.Sprintf("report as turn %d started", total), "unchanged notes"} {
-		if _, err := os.Stat(sessionartifacts.KeptBlobPath(h.dir, sum(body))); err != nil {
+		if _, err := os.Stat(sessionfiles.KeptBlobPath(h.dir, sum(body))); err != nil {
 			t.Errorf("content a kept turn names was removed: %q: %v", body, err)
 		}
 	}

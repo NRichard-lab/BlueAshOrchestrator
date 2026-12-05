@@ -1,8 +1,8 @@
-// Package sessionartifacts scans a session's artifact directory and
+// Package sessionfiles scans a session's folder of deliverables and
 // classifies its durable output type. It only imports domain so both the
 // session service (the read path) and the lifecycle reducer (the persist
 // path) can depend on it without an import cycle.
-package sessionartifacts
+package sessionfiles
 
 import (
 	"context"
@@ -16,19 +16,6 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
-
-// Dir returns the canonical artifact directory for a session under dataDir.
-// It is a pure, deterministic path computation (dataDir + "artifacts" + id),
-// so callers can derive the correct directory even for a session row whose
-// stored ArtifactDir is empty — notably rows created before that column
-// existed, which migration 0155 backfilled with ” rather than a real path.
-func Dir(dataDir string, id domain.SessionID) string {
-	dataDir = strings.TrimSpace(dataDir)
-	if dataDir == "" {
-		return ""
-	}
-	return filepath.Join(dataDir, "artifacts", string(id))
-}
 
 // VersionsDir is the directory inside a session's artifact directory that
 // holds the artifacts' version history. List skips it, so snapshots are not

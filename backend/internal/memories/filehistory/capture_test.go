@@ -1,4 +1,4 @@
-package artifactversions
+package filehistory
 
 import (
 	"context"
@@ -13,7 +13,8 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	sessionsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/session"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
 )
@@ -22,6 +23,9 @@ type harness struct {
 	t     *testing.T
 	ctx   context.Context
 	store *sqlite.Store
+	// rows is the Memories catalog, where session file rows are kept.
+	rows  memories.SessionFiles
+	mem   *memories.Store
 	sess  domain.SessionRecord
 	dir   string
 	cap   *Capturer
@@ -44,13 +48,28 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := sessionartifacts.Dir(dataDir, sess.ID)
+	// The real layout: a Memories store, with the session's folder and the
+	// version content inside it.
+	mem, err := memories.Create(ctx, memories.FilePointer{Path: filepath.Join(dataDir, "pointer.json")}, filepath.Join(dataDir, "Memories"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionfiles.SetLayout(&sessionfiles.Layout{
+		Dir:      func(id domain.SessionID) string { return mem.SessionDir(string(id)) },
+		BlobRoot: mem.BlobRoot,
+	})
+	t.Cleanup(func() {
+		sessionfiles.SetLayout(nil)
+		_ = mem.Close()
+	})
+	rows := memories.SessionFilesIn(mem, dataDir, nil)
+	dir := sessionfiles.Dir(dataDir, sess.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return &harness{
-		t: t, ctx: ctx, store: store, sess: sess, dir: dir,
-		cap:   New(store, dataDir, nil),
+		t: t, ctx: ctx, store: store, rows: rows, mem: mem, sess: sess, dir: dir,
+		cap:   New(rows, dataDir, nil),
 		mtime: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 }
@@ -86,7 +105,7 @@ func (h *harness) tick() {
 
 func (h *harness) versions(rel string) []domain.SessionArtifactVersion {
 	h.t.Helper()
-	vs, err := h.store.ListSessionArtifactVersions(h.ctx, h.sess.ID, rel)
+	vs, err := h.rows.ListSessionArtifactVersions(h.ctx, h.sess.ID, rel)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -95,7 +114,7 @@ func (h *harness) versions(rel string) []domain.SessionArtifactVersion {
 
 func (h *harness) blob(sum string) (string, bool) {
 	h.t.Helper()
-	data, err := os.ReadFile(filepath.Join(h.dir, blobPath(sum)))
+	data, err := os.ReadFile(sessionfiles.VersionBlobPath(h.dir, sum))
 	if os.IsNotExist(err) {
 		return "", false
 	}
@@ -108,7 +127,8 @@ func (h *harness) blob(sum string) (string, bool) {
 func (h *harness) blobCount() int {
 	h.t.Helper()
 	n := 0
-	root := filepath.Join(h.dir, blobsDir)
+	home, rel := sessionfiles.BlobHome(h.dir)
+	root := filepath.Join(home, rel)
 	err := filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -262,7 +282,8 @@ func TestCaptureSession_SkipsOversizeFile(t *testing.T) {
 
 func TestCaptureSession_SweepsInterruptedWritesOnce(t *testing.T) {
 	h := newHarness(t)
-	leftover := filepath.Join(h.dir, blobsDir, incomingPrefix+"dead")
+	blobHome, blobRel := sessionfiles.BlobHome(h.dir)
+	leftover := filepath.Join(blobHome, blobRel, incomingPrefix+"dead")
 	if err := os.MkdirAll(filepath.Dir(leftover), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +302,7 @@ func TestCaptureSession_SnapshotsAreNotArtifacts(t *testing.T) {
 	h.write("page.html", "x")
 	h.tick()
 	h.tick()
-	files, err := sessionartifacts.List(context.Background(), h.dir)
+	files, err := sessionfiles.List(context.Background(), h.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +317,7 @@ func TestCaptureSession_RefusesVersionsSymlinkOutsideArtifactDir(t *testing.T) {
 	}
 	h := newHarness(t)
 	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(h.dir, sessionartifacts.VersionsDir)); err != nil {
+	if err := os.Symlink(outside, filepath.Join(h.dir, sessionfiles.VersionsDir)); err != nil {
 		t.Fatal(err)
 	}
 	h.write("page.html", "x")
@@ -357,7 +378,7 @@ func TestCaptureSession_RenamedFileKeepsItsHistory(t *testing.T) {
 	}
 	track := func() []domain.SessionArtifactFile {
 		t.Helper()
-		rows, err := h.store.ListSessionArtifacts(h.ctx, h.sess.ID)
+		rows, err := h.rows.ListSessionArtifacts(h.ctx, h.sess.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -408,7 +429,7 @@ func TestTrackLeavesBlobCleanupToTheCaptureLock(t *testing.T) {
 	}
 	track := func() {
 		t.Helper()
-		rows, err := h.store.ListSessionArtifacts(h.ctx, h.sess.ID)
+		rows, err := h.rows.ListSessionArtifacts(h.ctx, h.sess.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -420,7 +441,7 @@ func TestTrackLeavesBlobCleanupToTheCaptureLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Its row goes and its versions stay, belonging to no artifact.
-	if err := h.store.RemoveSessionArtifact(h.ctx, h.sess.ID, "b.html"); err != nil {
+	if err := h.rows.RemoveSessionArtifact(h.ctx, h.sess.ID, "b.html"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(filepath.Join(h.dir, "a.html"), filepath.Join(h.dir, "b.html")); err != nil {
@@ -460,7 +481,7 @@ func TestTrackFromBatchedSessionRowsKeepsDestinationHistory(t *testing.T) {
 	if err := os.Rename(filepath.Join(h.dir, "report.tmp.html"), filepath.Join(h.dir, "report.html")); err != nil {
 		t.Fatal(err)
 	}
-	batch, err := h.store.ListSessionArtifactsForSessions(h.ctx, []domain.SessionID{h.sess.ID})
+	batch, err := h.rows.ListSessionArtifactsForSessions(h.ctx, []domain.SessionID{h.sess.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +506,7 @@ func TestRegistrationBeforeFirstScanKeepsRenamedDeliverable(t *testing.T) {
 					from, to, member = "draft.icon", "final.icon", "/preview.svg"
 				}
 				h.write(from+member, "draft")
-				observation, err := sessionartifacts.Observe(h.ctx, h.dir, nil)
+				observation, err := sessionfiles.Observe(h.ctx, h.dir, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -507,7 +528,7 @@ func TestRegistrationBeforeFirstScanKeepsRenamedDeliverable(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				before, err := h.store.ListSessionArtifacts(h.ctx, h.sess.ID)
+				before, err := h.rows.ListSessionArtifacts(h.ctx, h.sess.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -536,7 +557,7 @@ func TestRegistrationBeforeFirstScanKeepsRenamedDeliverable(t *testing.T) {
 				if !found {
 					t.Fatalf("renamed deliverable lost registration: %+v", files)
 				}
-				after, err := h.store.ListSessionArtifacts(h.ctx, h.sess.ID)
+				after, err := h.rows.ListSessionArtifacts(h.ctx, h.sess.ID)
 				if err != nil {
 					t.Fatal(err)
 				}

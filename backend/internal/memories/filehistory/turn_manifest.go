@@ -1,4 +1,4 @@
-package artifactversions
+package filehistory
 
 import (
 	"cmp"
@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // MaxKeptTurns is how many of a session's latest turns keep their artifact
@@ -24,8 +24,8 @@ const MaxKeptTurns = 50
 // about to start, whose artifacts these are before they run. A file too large
 // to version is left out of the list.
 func (c *Capturer) SnapshotTurn(ctx context.Context, sess domain.SessionRecord, turnIDs []string) error {
-	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionartifacts.Dir(c.dataDir, sess.ID))
-	files, err := sessionartifacts.List(ctx, dir)
+	dir := cmp.Or(sess.Metadata.ArtifactDir, sessionfiles.Dir(c.dataDir, sess.ID))
+	files, err := sessionfiles.List(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -63,11 +63,11 @@ func (c *Capturer) SnapshotTurn(ctx context.Context, sess domain.SessionRecord, 
 	}
 	keptAt := c.now()
 	for _, turnID := range turnIDs {
-		if err := sessionartifacts.WriteTurnArtifacts(dir, turnID, manifest, keptAt); err != nil {
+		if err := sessionfiles.WriteTurnArtifacts(dir, turnID, manifest, keptAt); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	if err := sessionartifacts.PruneTurnArtifacts(dir, MaxKeptTurns); err != nil {
+	if err := sessionfiles.PruneTurnArtifacts(dir, MaxKeptTurns); err != nil {
 		errs = append(errs, fmt.Errorf("prune kept turns: %w", err))
 	}
 	return errors.Join(errs...)
@@ -80,14 +80,14 @@ func keepBlob(dir, sum string) error {
 	if len(sum) < 2 {
 		return fmt.Errorf("bad content hash %q", sum)
 	}
-	target := sessionartifacts.KeptBlobPath(dir, sum)
+	target := sessionfiles.KeptBlobPath(dir, sum)
 	if _, err := os.Lstat(target); err == nil {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
 	}
-	source := filepath.Join(dir, blobPath(sum))
+	source := sessionfiles.VersionBlobPath(dir, sum)
 	if err := os.Link(source, target); err == nil || errors.Is(err, fs.ErrExist) {
 		return nil
 	} else if errors.Is(err, fs.ErrNotExist) {

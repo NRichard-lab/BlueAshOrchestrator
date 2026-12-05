@@ -53,6 +53,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/controllers"
 	"github.com/aoagents/agent-orchestrator/backend/internal/lifecyclelog"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/mobilebridge"
 	"github.com/aoagents/agent-orchestrator/backend/internal/notify"
 	"github.com/aoagents/agent-orchestrator/backend/internal/observe/sentryobs"
@@ -412,7 +413,14 @@ func Run(buildVersion string) (retErr error) {
 	}
 	messenger := newSessionMessenger(store, runtimeAdapter, log, agents)
 
+	// Memories first: a session's files are a memory, so the store is where the
+	// session file tracker keeps its rows, folders and version content.
+	memoriesSvc := startMemories(ctx, cfg, log)
+	defer memoriesSvc.Close(context.WithoutCancel(ctx))
+	sessionfiles.SetLayout(memoriesSvc.SessionLayout())
+	defer sessionfiles.SetLayout(nil)
 	lcStack := startLifecycle(ctx, cfg.DataDir, store, runtimeAdapter, lifecycleMessenger, notificationWriter, telemetrySink, agents, log)
+	lcStack.ArtifactVersions.SetStore(memoriesSvc.SessionFiles())
 	// ao.sessions.ended joins the usage summaries through the same grouping IDs,
 	// which are scoped to the install and only minted while export is on.
 	lcStack.LCM.DeliveryTelemetry().SetInstallID(func() string {
@@ -1243,12 +1251,6 @@ func Run(buildVersion string) (retErr error) {
 	// Terminal hooks pass the hook process gate: a Claude process other than
 	// the session's own must not replace its activity or transcript.
 	hookActivity := hookprocess.New(lcStack.LCM, store, runtimeAdapter, nil, log)
-	memoriesSvc := startMemories(ctx, cfg, log)
-	if memoriesSvc != nil {
-		defer memoriesSvc.Close(context.WithoutCancel(ctx))
-		// A session's files are copied into Memories before the session is deleted.
-		sessionSvc.SetArtifactKeeper(memoriesSvc)
-	}
 	srv, err := httpd.NewWithDeps(cfg, log, termMgr, httpd.APIDeps{
 		Memories:           memoriesSvc,
 		SessionForks:       sessionForkSvc,

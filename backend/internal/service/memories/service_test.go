@@ -2,9 +2,6 @@ package memoriessvc
 
 import (
 	"context"
-	"database/sql"
-	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -115,117 +112,5 @@ func TestSetupChoiceDoesNotReplaceAConfiguredStore(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "Other")); !os.IsNotExist(err) {
 		t.Fatal("a second store was created beside the configured one")
-	}
-}
-
-// legacySession lays out one session's artifacts the way the app data
-// directory holds them, with the rows the daemon's database has for it.
-func legacySession(t *testing.T, dataDir, sessionID, title string, files map[string]string) {
-	t.Helper()
-	for rel, body := range files {
-		p := filepath.Join(dataDir, "artifacts", sessionID, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	file := url.URL{Path: filepath.Join(dataDir, "ao.db")}
-	db, err := sql.Open("sqlite", "file:"+file.EscapedPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, q := range []string{
-		`CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT, harness TEXT NOT NULL DEFAULT '', display_name TEXT NOT NULL DEFAULT '', prompt TEXT NOT NULL DEFAULT '', artifact_dir TEXT NOT NULL DEFAULT '')`,
-		`CREATE TABLE IF NOT EXISTS session_artifacts (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, path TEXT NOT NULL, registered_at TIMESTAMP, previous_paths TEXT NOT NULL DEFAULT '[]', created_at TIMESTAMP NOT NULL)`,
-		`CREATE TABLE IF NOT EXISTS session_artifact_versions (session_id TEXT NOT NULL, path TEXT NOT NULL, version INTEGER NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, content_type TEXT NOT NULL, mtime INTEGER NOT NULL, created_at TIMESTAMP NOT NULL, source TEXT NOT NULL DEFAULT 'agent', harness TEXT NOT NULL DEFAULT '', restored_from INTEGER NOT NULL DEFAULT 0)`,
-	} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := db.Exec(`INSERT INTO sessions (id, project_id, display_name) VALUES (?, 'proj-1', ?)`, sessionID, title); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestKeepSessionCopiesItsArtifactsOnceAndAgainWhenTheyChange(t *testing.T) {
-	ctx := context.Background()
-	root := t.TempDir()
-	svc := newTestService(t, memories.FilePointer{Path: filepath.Join(root, "pointer.json")})
-	dataDir := svc.cfg.DataDir
-	legacySession(t, dataDir, "sess-1", "Landing page", map[string]string{"index.html": "<p>v1</p>", "assets/site.css": "p{}"})
-
-	// No store chosen: nothing to keep them in, and that is not an error.
-	if err := svc.KeepSession(ctx, "sess-1"); err != nil {
-		t.Fatalf("KeepSession with no store = %v", err)
-	}
-	if _, err := svc.Create(ctx, filepath.Join(root, "Memories")); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.KeepSession(ctx, "sess-1"); err != nil {
-		t.Fatal(err)
-	}
-	store, _ := svc.Store(ctx)
-	list, _ := store.List(ctx, memories.ListFilter{SessionID: "sess-1"})
-	if len(list) != 1 || list[0].Title != "Landing page" || list[0].ScopeID != "proj-1" || len(list[0].Attachments) != 2 {
-		t.Fatalf("kept memory = %+v", list)
-	}
-
-	// Again with nothing changed, then after an edit in the session folder.
-	if err := svc.KeepSession(ctx, "sess-1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dataDir, "artifacts", "sess-1", "index.html"), []byte("<p>v2</p>"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.KeepSession(ctx, "sess-1"); err != nil {
-		t.Fatal(err)
-	}
-	list, _ = store.List(ctx, memories.ListFilter{SessionID: "sess-1"})
-	versions := map[string]int{}
-	for _, a := range list[0].Attachments {
-		versions[a.RelPath] = a.VersionCount
-	}
-	if len(list) != 1 || versions["index.html"] != 2 || versions["assets/site.css"] != 1 {
-		t.Fatalf("after an edit: %d memories, versions %v", len(list), versions)
-	}
-
-	// The session's folder is deleted, as when the session is: the memory stays.
-	if err := os.RemoveAll(filepath.Join(dataDir, "artifacts", "sess-1")); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.KeepSession(ctx, "sess-1"); err != nil {
-		t.Fatal(err)
-	}
-	if report, _ := store.Verify(ctx); len(report.Problems) != 0 || report.CurrentFiles != 2 {
-		t.Fatalf("Verify after the session folder was deleted = %+v", report)
-	}
-}
-
-func TestKeepSessionFailsWhenTheChosenStoreCannotBeReached(t *testing.T) {
-	ctx := context.Background()
-	root := t.TempDir()
-	pointer := memories.FilePointer{Path: filepath.Join(root, "pointer.json")}
-	svc := newTestService(t, pointer)
-	if _, err := svc.Create(ctx, filepath.Join(root, "Drive", "Memories")); err != nil {
-		t.Fatal(err)
-	}
-	dataDir := svc.cfg.DataDir
-	legacySession(t, dataDir, "sess-1", "Report", map[string]string{"report.md": "only copy"})
-	svc.Close(ctx)
-	if err := os.Rename(filepath.Join(root, "Drive"), filepath.Join(root, "unplugged")); err != nil {
-		t.Fatal(err)
-	}
-
-	again := New(Config{Pointer: pointer, DataDir: dataDir, RuntimeRoot: filepath.Join(root, "runtime")})
-	t.Cleanup(func() { again.Close(ctx) })
-	if err := again.KeepSession(ctx, "sess-1"); !errors.Is(err, memories.ErrUnavailable) {
-		t.Fatalf("KeepSession with the store unplugged = %v, want ErrUnavailable so the delete is stopped", err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "Drive")); !os.IsNotExist(err) {
-		t.Fatal("an unreachable store was recreated")
 	}
 }

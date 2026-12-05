@@ -12,7 +12,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
 )
 
@@ -95,7 +95,7 @@ func TestRecordReportedArtifactShowsTheHTMLPageInTheRunningTurn(t *testing.T) {
 func TestRecordReportedArtifactSkipsWhatItCannotShow(t *testing.T) {
 	h, _ := steerHarness(t)
 	ctx := context.Background()
-	dir := sessionartifacts.Dir(h.rendersDir, testSession)
+	dir := sessionfiles.Dir(h.rendersDir, testSession)
 	writeArtifact(t, dir, "notes.md")
 	writeArtifact(t, dir, "folder.html/index.html")
 	// One byte past what the artifact file route serves; sparse, so cheap.
@@ -151,7 +151,7 @@ func TestRecordReportedArtifactWithoutARunningTurnShowsNothing(t *testing.T) {
 	provider := newSteerRecorder()
 	h := newHarnessWithConversation(t, provider)
 	ctx := context.Background()
-	page := writeArtifact(t, sessionartifacts.Dir(h.rendersDir, testSession), "page.html")
+	page := writeArtifact(t, sessionfiles.Dir(h.rendersDir, testSession), "page.html")
 	h.svc.RecordReportedArtifact(ctx, testSession, page)
 	if rows := artifactRows(t, h); len(rows) != 0 {
 		t.Fatalf("rows = %+v, want none", rows)

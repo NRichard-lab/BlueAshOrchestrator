@@ -73,6 +73,8 @@ type Memory struct {
 	UpdatedAt       time.Time    `json:"updatedAt"`
 	DeletedAt       *time.Time   `json:"deletedAt,omitempty"`
 	Attachments     []Attachment `json:"attachments"`
+	// Folder is where the memory's files are, relative to the library. Empty means the default.
+	Folder string `json:"-"`
 }
 
 // Attachment is one file of a memory. Its id is stable across renames.
@@ -119,6 +121,8 @@ type NewMemory struct {
 	OriginTurnID    string
 	OriginHarness   string
 	CreatedAt       time.Time
+	// Folder places the memory's files at library/<Folder> instead of the default.
+	Folder string
 }
 
 // FileInput is content to store under a memory.
@@ -179,9 +183,9 @@ func (s *Store) CreateMemory(ctx context.Context, in NewMemory) (Memory, error) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.ExecContext(ctx, `INSERT INTO memories
-		(id, scope_kind, scope_id, title, note, origin_kind, origin_session_id, origin_turn_id, origin_harness, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, in.ScopeKind, in.ScopeID, title, in.Note, origin, in.OriginSessionID, in.OriginTurnID, in.OriginHarness, stamp(created), stamp(now))
+		(id, scope_kind, scope_id, title, note, origin_kind, origin_session_id, origin_turn_id, origin_harness, created_at, updated_at, folder)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, in.ScopeKind, in.ScopeID, title, in.Note, origin, in.OriginSessionID, in.OriginTurnID, in.OriginHarness, stamp(created), stamp(now), filepath.ToSlash(in.Folder))
 	if err != nil {
 		return Memory{}, fmt.Errorf("create memory: %w", err)
 	}
@@ -489,6 +493,9 @@ func (s *Store) Rescan(ctx context.Context, memoryID string) error {
 			}
 			return walkErr
 		}
+		if d.IsDir() && d.Name() == ".versions" && filepath.Dir(p) == dir {
+			return filepath.SkipDir // per-turn snapshots kept by the session tracker, not the user's files
+		}
 		if !d.Type().IsRegular() {
 			return ctx.Err()
 		}
@@ -747,7 +754,7 @@ func (s *Store) UpdateMemory(ctx context.Context, id string, title, note *string
 	return s.Memory(ctx, id)
 }
 
-const memoryColumns = `id, scope_kind, scope_id, title, note, origin_kind, origin_session_id, origin_turn_id, origin_harness, pinned, created_at, updated_at, deleted_at`
+const memoryColumns = `id, scope_kind, scope_id, title, note, origin_kind, origin_session_id, origin_turn_id, origin_harness, pinned, created_at, updated_at, deleted_at, folder`
 
 type scanner interface{ Scan(...any) error }
 
@@ -756,7 +763,7 @@ func scanMemory(row scanner) (Memory, error) {
 	var pinned int
 	var created, updated string
 	var deleted sql.NullString
-	if err := row.Scan(&m.ID, &m.ScopeKind, &m.ScopeID, &m.Title, &m.Note, &m.OriginKind, &m.OriginSessionID, &m.OriginTurnID, &m.OriginHarness, &pinned, &created, &updated, &deleted); err != nil {
+	if err := row.Scan(&m.ID, &m.ScopeKind, &m.ScopeID, &m.Title, &m.Note, &m.OriginKind, &m.OriginSessionID, &m.OriginTurnID, &m.OriginHarness, &pinned, &created, &updated, &deleted, &m.Folder); err != nil {
 		return Memory{}, err
 	}
 	m.Pinned, m.CreatedAt, m.UpdatedAt = pinned != 0, parseStamp(created), parseStamp(updated)
@@ -794,20 +801,48 @@ func scanAttachment(row scanner) (Attachment, error) {
 }
 
 func (s *Store) attachments(ctx context.Context, memoryID string) ([]Attachment, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+attachmentColumns+` FROM attachments a WHERE a.memory_id = ? AND a.deleted_at IS NULL AND a.sha256 <> '' ORDER BY a.rel_path`, memoryID)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+attachmentColumns+` FROM attachments a WHERE a.memory_id = ? AND a.deleted_at IS NULL AND (a.sha256 <> '' OR a.tracked = 1) ORDER BY a.rel_path`, memoryID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []Attachment{}
 	for rows.Next() {
 		a, err := scanAttachment(rows)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// A file tracked in a session's folder is listed before its content has been
+	// recorded as a version (and a file too large to version never is): its size
+	// and time come from the file itself.
+	var mem *Memory
+	kept := out[:0]
+	for _, a := range out {
+		if a.SHA256 != "" {
+			kept = append(kept, a)
+			continue
+		}
+		if mem == nil {
+			m, err := s.memoryRow(ctx, memoryID)
+			if err != nil {
+				return nil, err
+			}
+			mem = &m
+		}
+		info, err := os.Stat(filepath.Join(s.memoryDir(*mem), filepath.FromSlash(a.RelPath)))
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		a.Size, a.ModTime = info.Size(), info.ModTime().UTC()
+		kept = append(kept, a)
+	}
+	return kept, nil
 }
 
 func (s *Store) attachmentByID(ctx context.Context, id string) (Attachment, error) {
@@ -837,11 +872,35 @@ type stagedBlob struct {
 func (s *Store) incoming() string { return filepath.Join(s.home, versionsDir, incomingDir) }
 
 func (s *Store) blobPath(sum string) string {
+	if len(sum) < 2 {
+		// No content recorded: a name that cannot exist, so opens fail cleanly.
+		return filepath.Join(s.home, versionsDir, blobsDir, "none")
+	}
 	return filepath.Join(s.home, versionsDir, blobsDir, sum[:2], sum)
 }
 
 func (s *Store) memoryDir(m Memory) string {
+	if m.Folder != "" {
+		return filepath.Join(s.home, libraryDir, filepath.FromSlash(m.Folder))
+	}
 	return filepath.Join(s.home, libraryDir, scopeDirName(m.ScopeKind, m.ScopeID), m.ID)
+}
+
+// SessionFolder is the library folder of a session's memory.
+func SessionFolder(sessionID string) string { return "sessions/" + sessionID }
+
+// SessionDir is where a session's files are in this store. It is a path
+// computation only: nothing is created or looked up.
+func (s *Store) SessionDir(sessionID string) string {
+	return filepath.Join(s.home, libraryDir, "sessions", sessionID)
+}
+
+// BlobRoot is the directory that holds blobs/<aa>/<sha256>.
+func (s *Store) BlobRoot() string { return filepath.Join(s.home, versionsDir) }
+
+// MemoryInfo returns a memory without its attachments.
+func (s *Store) MemoryInfo(ctx context.Context, id string) (Memory, error) {
+	return s.memoryRow(ctx, id)
 }
 
 // stage copies src into the incoming folder while hashing it, then reads the
@@ -1094,7 +1153,9 @@ func newID() string {
 	return uuid.NewString()
 }
 
-func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+// stamp formats a time with a fixed number of digits, so that sorting the
+// stored text sorts by time.
+func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") }
 
 func parseStamp(s string) time.Time {
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05"} {

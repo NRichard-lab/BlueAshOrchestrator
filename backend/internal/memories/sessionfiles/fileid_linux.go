@@ -1,6 +1,6 @@
 //go:build linux
 
-package sessionartifacts
+package sessionfiles
 
 import (
 	"io/fs"

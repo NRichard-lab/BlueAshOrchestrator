@@ -17,7 +17,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/sessionfork"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // SessionTurns returns every turn AO holds for a session, oldest first: the
@@ -160,7 +160,7 @@ func (s *Service) ForkHandoffNote(ctx context.Context, source domain.SessionReco
 	input.SessionTitle, input.Branch = "", ""
 	input.WorkspacePath = target.WorkspacePath
 	if target.SessionID != "" {
-		input.ArtifactDir = filepath.ToSlash(sessionartifacts.Dir(s.dataDir, target.SessionID))
+		input.ArtifactDir = filepath.ToSlash(sessionfiles.Dir(s.dataDir, target.SessionID))
 	}
 	input.TerminalOutput = terminalOutput
 	// A source that was itself a text-copy fork keeps its conversation from
@@ -212,8 +212,8 @@ func (s *Service) handoffNoteInput(ctx context.Context, record domain.SessionRec
 // handoffArtifacts returns the session's artifact directory and its files,
 // most recently updated first. A directory that cannot be read lists none.
 func (s *Service) handoffArtifacts(ctx context.Context, record domain.SessionRecord) (string, []domain.SessionArtifactFile) {
-	dir := cmp.Or(record.Metadata.ArtifactDir, sessionartifacts.Dir(s.dataDir, record.ID))
-	files, err := sessionartifacts.List(ctx, dir)
+	dir := cmp.Or(record.Metadata.ArtifactDir, sessionfiles.Dir(s.dataDir, record.ID))
+	files, err := sessionfiles.List(ctx, dir)
 	if err != nil {
 		s.log.Debug("list artifacts for handoff note", "session", record.ID, "error", err)
 		return filepath.ToSlash(dir), nil

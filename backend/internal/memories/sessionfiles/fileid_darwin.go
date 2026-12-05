@@ -1,6 +1,6 @@
 //go:build darwin
 
-package sessionartifacts
+package sessionfiles
 
 import (
 	"io/fs"

@@ -10,7 +10,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // WorkspacePathKind says which session-owned root a path belongs to.
@@ -66,7 +66,7 @@ func (s *Service) ResolveWorkspacePath(ctx context.Context, id domain.SessionID,
 	}
 	artifactDir := rec.Metadata.ArtifactDir
 	if artifactDir == "" {
-		artifactDir = sessionartifacts.Dir(s.dataDir, rec.ID)
+		artifactDir = sessionfiles.Dir(s.dataDir, rec.ID)
 	}
 	if rel, ok := relativeWithinRoot(artifactDir, target); ok {
 		return WorkspacePathResolution{SessionID: id, Kind: WorkspacePathKindArtifact, Path: rel}, nil

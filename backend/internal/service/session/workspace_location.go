@@ -13,7 +13,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // WorkspaceLocation returns the live workspace directory for a session. It is
@@ -60,7 +60,7 @@ func (s *Service) ArtifactLocation(ctx context.Context, id domain.SessionID) (st
 	}
 	dir := strings.TrimSpace(record.Metadata.ArtifactDir)
 	if dir == "" {
-		dir = sessionartifacts.Dir(s.dataDir, record.ID)
+		dir = sessionfiles.Dir(s.dataDir, record.ID)
 	}
 	notFound := apierr.NotFound("SESSION_ARTIFACTS_NOT_FOUND", "This session has no artifacts folder yet.")
 	if dir == "" || !filepath.IsAbs(dir) {

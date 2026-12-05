@@ -1,4 +1,4 @@
-package artifactversions
+package filehistory
 
 import (
 	"crypto/rand"
@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // incomingPrefix names a blob being written. A file with this prefix left in
@@ -21,8 +21,6 @@ const incomingPrefix = "incoming-"
 // ErrTooLarge reports a file over the version size limit.
 var ErrTooLarge = errors.New("artifact file exceeds the version size limit")
 
-// blobsDir is the blob store's directory, relative to the artifact directory.
-var blobsDir = filepath.Join(sessionartifacts.VersionsDir, "blobs")
 
 // blobStore holds a session's snapshots as immutable files named by the
 // sha256 of their content, at .versions/blobs/<sha[0:2]>/<sha> inside the
@@ -30,7 +28,25 @@ var blobsDir = filepath.Join(sessionartifacts.VersionsDir, "blobs")
 // directory, so ".." and symlinks cannot redirect it outside.
 type blobStore struct {
 	root *os.Root
+	// dir is the blob directory inside root.
+	dir string
 }
+
+// openBlobs opens the store that holds version content for the session whose
+// folder is dir. The caller closes it.
+func openBlobs(dir string) (blobStore, error) {
+	home, rel := sessionfiles.BlobHome(dir)
+	if home == "" {
+		return blobStore{}, errors.New("version content has nowhere to be stored")
+	}
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return blobStore{}, err
+	}
+	return blobStore{root: root, dir: rel}, nil
+}
+
+func (b blobStore) close() { _ = b.root.Close() }
 
 // stagedBlob is content written to a temporary file and hashed, not yet
 // placed in the store.
@@ -40,15 +56,15 @@ type stagedBlob struct {
 	size int64
 }
 
-func blobPath(sum string) string {
-	return filepath.Join(blobsDir, sum[:2], sum)
+func (b blobStore) path(sum string) string {
+	return filepath.Join(b.dir, sum[:2], sum)
 }
 
 // stage copies src into a temporary file in the store while hashing it, so
 // the stored bytes are exactly the hashed ones. Content larger than limit is
 // discarded and reported as ErrTooLarge.
 func (b blobStore) stage(src io.Reader, limit int64) (stagedBlob, error) {
-	if err := b.root.MkdirAll(blobsDir, 0o755); err != nil {
+	if err := b.root.MkdirAll(b.dir, 0o755); err != nil {
 		return stagedBlob{}, err
 	}
 	tmp, f, err := b.createIncoming()
@@ -76,7 +92,7 @@ func (b blobStore) createIncoming() (string, *os.File, error) {
 		if _, err := rand.Read(suffix[:]); err != nil {
 			return "", nil, err
 		}
-		name := filepath.Join(blobsDir, incomingPrefix+hex.EncodeToString(suffix[:]))
+		name := filepath.Join(b.dir, incomingPrefix+hex.EncodeToString(suffix[:]))
 		f, err := b.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if errors.Is(err, fs.ErrExist) {
 			continue
@@ -89,7 +105,7 @@ func (b blobStore) createIncoming() (string, *os.File, error) {
 // commit moves a staged blob into place. When the store already holds that
 // content the staged copy is dropped instead.
 func (b blobStore) commit(s stagedBlob) error {
-	target := blobPath(s.sum)
+	target := b.path(s.sum)
 	if _, err := b.root.Stat(target); err == nil {
 		return b.root.Remove(s.tmp)
 	}
@@ -111,7 +127,7 @@ func (b blobStore) discard(s stagedBlob) {
 // remove deletes the blob named by sum. A blob that is already gone is not an
 // error.
 func (b blobStore) remove(sum string) error {
-	if err := b.root.Remove(blobPath(sum)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := b.root.Remove(b.path(sum)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -119,7 +135,7 @@ func (b blobStore) remove(sum string) error {
 
 // sweep removes temporary files left by interrupted writes.
 func (b blobStore) sweep() error {
-	dir, err := b.root.Open(blobsDir)
+	dir, err := b.root.Open(b.dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -133,7 +149,7 @@ func (b blobStore) sweep() error {
 	}
 	for _, entry := range entries {
 		if entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), incomingPrefix) {
-			if err := b.root.Remove(filepath.Join(blobsDir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if err := b.root.Remove(filepath.Join(b.dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 		}
@@ -146,7 +162,7 @@ func (b blobStore) read(sum string, limit int64) ([]byte, error) {
 	if len(sum) != sha256.Size*2 {
 		return nil, fs.ErrNotExist
 	}
-	f, err := b.root.Open(blobPath(sum))
+	f, err := b.root.Open(b.path(sum))
 	if err != nil {
 		return nil, err
 	}

@@ -16,7 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/artifactversions"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/filehistory"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apispec"
@@ -319,10 +319,10 @@ func (c *SessionsController) restoreArtifactContent(ctx context.Context, sess do
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return err
-	case errors.Is(err, artifactversions.ErrUnsettled):
+	case errors.Is(err, filehistory.ErrUnsettled):
 		return apierr.Conflict("ARTIFACT_FILE_STALE", "The file is being written; try again in a moment", nil)
-	case errors.Is(err, artifactversions.ErrTooLarge):
-		return apierr.Invalid("ARTIFACT_FILE_TOO_LARGE", "The current file is too large to keep a copy of, so it cannot be replaced", map[string]any{"limitBytes": artifactversions.MaxFileBytes})
+	case errors.Is(err, filehistory.ErrTooLarge):
+		return apierr.Invalid("ARTIFACT_FILE_TOO_LARGE", "The current file is too large to keep a copy of, so it cannot be replaced", map[string]any{"limitBytes": filehistory.MaxFileBytes})
 	case err != nil:
 		return fmt.Errorf("keep the current content before restoring: %w", err)
 	}

@@ -13,7 +13,8 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/workspace/forkseed"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/workspace/scratch"
-	"github.com/aoagents/agent-orchestrator/backend/internal/artifactversions"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/filehistory"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/memoriestest"
 	"github.com/aoagents/agent-orchestrator/backend/internal/attachmentstore"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
@@ -794,12 +795,14 @@ func TestOlderTurnForkKeepsAnArtifactRenamedLater(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Session files are a memory: rows, folder and version content are in the store.
+	fileRows, _ := memoriestest.SessionStore(t, t.TempDir(), m.dataDir)
 	src := m.artifactDir(source.ID)
 	writeTestFile(t, filepath.Join(src, "page.html"), "<p>turn one</p>")
-	capturer := artifactversions.New(store, m.dataDir, nil)
+	capturer := filehistory.New(fileRows, m.dataDir, nil)
 	track := func() {
 		t.Helper()
-		rows, err := store.ListSessionArtifacts(ctx, source.ID)
+		rows, err := fileRows.ListSessionArtifacts(ctx, source.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -817,6 +820,7 @@ func TestOlderTurnForkKeepsAnArtifactRenamedLater(t *testing.T) {
 	}
 	track()
 	m.store = store
+	m.fileVersions = fileRows
 
 	dst := t.TempDir()
 	if err := m.copyForkArtifactsAsOf(ctx, source.ID, dst, now.Add(time.Minute), "turn-2"); err != nil {

@@ -18,7 +18,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
 	sqlitestore "github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
 )
@@ -146,7 +146,7 @@ func addListSession(t *testing.T, store *sqlitestore.Store, dataDir string, shap
 	if err != nil {
 		t.Fatalf("create %s: %v", shape.name, err)
 	}
-	dir := sessionartifacts.Dir(dataDir, rec.ID)
+	dir := sessionfiles.Dir(dataDir, rec.ID)
 	for _, name := range shape.files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -367,7 +367,7 @@ func TestListMatchesGetForEverySessionShape(t *testing.T) {
 	if got := byName["archived with unreconciled artifacts"]; got.OutputType != domain.SessionOutputArtifact || len(got.ArtifactFiles) != 1 {
 		t.Errorf("unreconciled archived session: type %q, files %v, want artifact with late.html", got.OutputType, got.ArtifactFiles)
 	}
-	if got := byName["live with legacy artifact dir"]; got.Metadata.ArtifactDir != sessionartifacts.Dir(dataDir, got.ID) || got.OutputType != domain.SessionOutputArtifact {
+	if got := byName["live with legacy artifact dir"]; got.Metadata.ArtifactDir != sessionfiles.Dir(dataDir, got.ID) || got.OutputType != domain.SessionOutputArtifact {
 		t.Errorf("legacy session: artifact dir %q, type %q, want the derived dir and artifact", got.Metadata.ArtifactDir, got.OutputType)
 	}
 	if got := byName["live with artifacts gone"]; got.OutputType.HasArtifact() || len(got.ArtifactFiles) != 0 {

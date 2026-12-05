@@ -1,4 +1,4 @@
-package sessionartifacts
+package sessionfiles
 
 import (
 	"os"

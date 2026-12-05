@@ -108,6 +108,9 @@ func (s *Store) Undelete(ctx context.Context, memoryID string) (Memory, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, a := range restored.Attachments {
+		if a.SHA256 == "" {
+			continue
+		}
 		if err := s.placeCurrent(restored, a.RelPath, a.SHA256, a.ModTime); err != nil {
 			return Memory{}, err
 		}
@@ -368,6 +371,9 @@ func (s *Store) Verify(ctx context.Context) (VerifyReport, error) {
 			if err := ctx.Err(); err != nil {
 				return report, err
 			}
+			if a.SHA256 == "" {
+				continue // tracked, content not recorded yet: nothing to compare against
+			}
 			report.CurrentFiles++
 			file := filepath.Join(s.memoryDir(m), filepath.FromSlash(a.RelPath))
 			got, err := hashFile(file)
@@ -449,7 +455,12 @@ func (s *Store) Export(ctx context.Context, ids []string, w io.Writer) (ExportMa
 			}
 			// The stored version, not the named file: an edit made outside the app that
 			// has not been scanned yet must not make the export disagree with its manifest.
-			if err := add(folder+"/"+a.RelPath, s.blobPath(a.SHA256), a.ModTime); err != nil {
+			source := s.blobPath(a.SHA256)
+			if a.SHA256 == "" {
+				// Tracked but never recorded as a version (too large to version): the named file is the only copy.
+				source = filepath.Join(s.memoryDir(m), filepath.FromSlash(a.RelPath))
+			}
+			if err := add(folder+"/"+a.RelPath, source, a.ModTime); err != nil {
 				return manifest, fmt.Errorf("export %s: %w", a.RelPath, err)
 			}
 			versions, err := s.Versions(ctx, a.ID)
