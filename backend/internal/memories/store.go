@@ -165,7 +165,7 @@ type Store struct {
 	now      func() time.Time
 	// mu serialises writes that touch both files and the catalog.
 	mu sync.Mutex
-	// closed is set when the store is closed or moved away. Other goroutines may
+	// closed is set when the store is closed. Other goroutines may
 	// still hold this *Store; they get ErrClosed instead of a nil handle.
 	closed    atomic.Bool
 	closeOnce sync.Once
@@ -304,8 +304,8 @@ func Open(ctx context.Context, pointer PointerStore) (*Store, error) {
 	return store, nil
 }
 
-// ErrClosed is the ErrUnavailable of a store that was closed, or moved to
-// another folder, while a caller still held it.
+// ErrClosed is the ErrUnavailable of a store that was closed while a caller
+// still held it.
 var ErrClosed = fmt.Errorf("%w: this Memories folder is no longer in use", ErrUnavailable)
 
 // Close releases the catalog and the lock. It waits for a write in progress,
@@ -326,8 +326,8 @@ func (s *Store) Close() error {
 }
 
 // beginWrite takes the write lock. A caller that waited while the store was
-// closed or moved away is refused, so nothing is committed into a folder the
-// user was told is no longer in use. The caller unlocks s.mu when it is done.
+// closed is refused, so nothing is committed into a folder that is no longer
+// in use. The caller unlocks s.mu when it is done.
 func (s *Store) beginWrite() error {
 	s.mu.Lock()
 	if s.closed.Load() {

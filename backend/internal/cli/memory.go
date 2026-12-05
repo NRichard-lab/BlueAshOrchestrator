@@ -447,8 +447,6 @@ func newMemoryStoreCommand(ctx *commandContext) *cobra.Command {
 			"Create a new, empty Memories store. The folder must be new or empty, and outside the\ninstall folder and the app data folder. This is the only command that creates a store.", "create"),
 		action("locate", "Use an existing Memories store in a folder",
 			"Point the app at a folder that already holds a Memories store, for example after\nreinstalling, on a new Windows profile, or after copying the folder from another machine.", "locate"),
-		action("move", "Copy the store to another folder, verify the copy, and switch to it",
-			"Copy the whole store to a new folder, re-read every copied file to check its hash, and\nonly then switch to the copy. The old folder is left as it is for you to delete.", "move"),
 	)
 	return cmd
 }

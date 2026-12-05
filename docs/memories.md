@@ -71,6 +71,38 @@ Settings > Memories shows the exact folder and opens it, and
   and installs over a configured store never show the page or change the
   pointer.
 
+## Where the folder is, and changing it
+
+What the app does about the folder's location, and nothing more:
+
+- **Choose it once.** At setup (the installer's Memories page, default
+  `%LOCALAPPDATA%\<product>\Memories`) or, where there is no installer page,
+  in Settings > Memories with **Create**.
+- **Show it and open it.** Settings > Memories shows the exact folder and opens
+  it; `ao memory store status` prints it.
+- **Find an existing one.** **Find existing Memories** in Settings, or
+  `ao memory store locate <folder>`, points the app at a folder that already
+  holds a store: after a reinstall, on another Windows profile, or after the
+  folder was moved. It reads the folder's marker and changes only the pointer.
+
+**The app does not move the folder.** There is no command, route or button that
+copies or relocates a store. Moving several gigabytes of someone's files, with
+their history, across volumes while other programs can write to the destination
+is a job the file manager already does, and the user can see and undo. To put
+the store somewhere else: close the app, move the folder, start the app, and use
+**Find existing Memories**. While the folder is not where the pointer says, the
+store is reported `missing` and nothing is created in its place.
+
+Sessions record their folder as a full path inside the store. Every time a
+store is opened, including right after **Find existing Memories**, sessions
+whose folder is in another copy of the same store, or in a store folder that no
+longer exists, are pointed at the store in use
+(`repairSessionFolders` in `backend/internal/daemon/memories_wiring.go`). A
+folder that belongs to a different store is left alone.
+
+The only copying the app does is the one-time, copy-only migration of files an
+earlier version kept (below), which never changes or deletes its source.
+
 ## A session's files
 
 A session's deliverables are one memory. Its folder is

@@ -44,11 +44,6 @@ type Config struct {
 	// OnReady is called, in its own goroutine, each time the store has been
 	// opened. The daemon uses it to move the files of earlier sessions in.
 	OnReady func(ctx context.Context, store *memories.Store)
-	// OnMoved is called after the store moved to another folder, before the move
-	// returns, so whatever recorded paths inside the old folder can follow it. It
-	// is a convenience, not the guarantee: the same repair has to run from OnReady,
-	// because the process can end between the pointer switch and this call.
-	OnMoved func(ctx context.Context, store *memories.Store)
 	// SessionExists reports whether a session is known. Nil means every id is.
 	SessionExists func(ctx context.Context, id domain.SessionID) bool
 }
@@ -309,45 +304,9 @@ func (s *Service) Locate(ctx context.Context, path string) (Status, error) {
 	if _, err := memories.Locate(s.cfg.Pointer, path, s.cfg.Reserved); err != nil {
 		return Status{}, err
 	}
-	return s.Status(ctx), nil
-}
-
-// Move copies the store to path, verifies the copy and switches to it. The old
-// folder is left untouched.
-func (s *Service) Move(ctx context.Context, path string) (Status, error) {
-	store, err := s.Store(ctx)
-	if err != nil {
-		return Status{}, err
-	}
-	s.mu.Lock()
-	wasRunning := s.eng != nil
-	s.mu.Unlock()
-	s.stopEngine(ctx)
-	if _, err := store.Move(ctx, s.cfg.Pointer, path, s.cfg.Reserved); err != nil {
-		// Nothing moved: the store is where it was, and so is its index.
-		if wasRunning {
-			go s.startEngine(context.WithoutCancel(ctx), false)
-		}
-		return Status{}, err
-	}
-	// The pointer has switched. What follows has to finish whatever happens to
-	// the request, or the new folder would claim an index it does not have.
-	ctx = context.WithoutCancel(ctx)
-	// The engine's database was not copied (it cannot be while it may be open);
-	// the index is rebuilt from the library at the new place.
-	s.stopEngineAndCloseStore(ctx)
-	moved, err := s.Store(ctx)
-	if err != nil {
-		return Status{}, err
-	}
-	if s.cfg.OnMoved != nil {
-		s.cfg.OnMoved(ctx, moved)
-	}
-	// The copy already says it has no index: that was written into its catalog
-	// before the pointer switched, so there is nothing to mark here.
-	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err == nil {
-		go s.startEngine(context.WithoutCancel(ctx), false)
-	}
+	// Open it now, so whatever recorded paths into the folder it used to be in is
+	// put right before anything asks for a session's files.
+	s.Open(ctx)
 	return s.Status(ctx), nil
 }
 

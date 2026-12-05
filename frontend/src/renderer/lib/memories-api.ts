@@ -105,7 +105,6 @@ export const memoriesApi = {
 	status: () => request<MemoriesStatus>("GET", "/store"),
 	createStore: (path: string) => request<MemoriesStatus>("POST", "/store/create", { path }),
 	locateStore: (path: string) => request<MemoriesStatus>("POST", "/store/locate", { path }),
-	moveStore: (path: string) => request<MemoriesStatus>("POST", "/store/move", { path }),
 	list: (query: { sessionId?: string; trash?: boolean } = {}) => {
 		const params = new URLSearchParams();
 		if (query.sessionId) params.set("sessionId", query.sessionId);

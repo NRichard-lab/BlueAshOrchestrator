@@ -41,13 +41,10 @@ func startMemories(ctx context.Context, cfg config.Config, sessions sessionFolde
 		RuntimeRoot: runtimeRoot,
 		Logger:      log,
 		OnReady: func(ctx context.Context, store *memories.Store) {
-			// First: a move that switched the pointer and then lost the process left
-			// sessions pointing into the folder that was moved away from.
+			// First: the store may be somewhere else than when the sessions recorded
+			// their folders, because the user moved the folder and pointed the app at it.
 			repairSessionFolders(ctx, store, sessions, log)
 			moveSessionFilesIntoStore(ctx, store, sessions, cfg.DataDir, log)
-		},
-		OnMoved: func(ctx context.Context, store *memories.Store) {
-			repairSessionFolders(ctx, store, sessions, log)
 		},
 		SessionExists: func(ctx context.Context, id domain.SessionID) bool {
 			_, ok, err := sessions.GetSession(ctx, id)
@@ -79,13 +76,14 @@ type sessionFolderStore interface {
 // repairSessionFolders points every session whose recorded folder is its
 // folder in another copy of this store at its folder in the store in use.
 //
-// A session records its folder as a full path. Moving the store leaves the old
-// folder in place, complete, with the same store id, so a recorded path into it
-// still looks valid while the files there are no longer the ones in use. The
-// repair runs after a move and at every start with a ready store: a process
-// that ended between the pointer switch and the rebind is put right the next
-// time it starts. A folder that belongs to a different store, or that is not a
-// store's session folder at all, is not this function's to change.
+// A session records its folder as a full path. The app never moves a store,
+// but the user can: close the app, move or copy the folder, and point the app
+// at it with Locate, or reinstall and locate it on another drive. The recorded
+// paths then lead to where the store was. If the old folder is still there (a
+// copy was made), it even looks valid, with the same store id, while its files
+// are no longer the ones in use. The repair runs every time a store is opened.
+// A folder that belongs to a different store, or that is not a store's session
+// folder at all, is not this function's to change.
 func repairSessionFolders(ctx context.Context, store *memories.Store, sessions sessionFolderStore, log *slog.Logger) {
 	all, err := sessions.ListAllSessions(ctx)
 	if err != nil {

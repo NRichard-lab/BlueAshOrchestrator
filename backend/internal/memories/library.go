@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
 	"mime"
@@ -1178,7 +1177,3 @@ func boolInt(b bool) int {
 	}
 	return 0
 }
-
-func newHash() hash.Hash { return sha256.New() }
-
-func hashSum(h hash.Hash) string { return hex.EncodeToString(h.Sum(nil)) }

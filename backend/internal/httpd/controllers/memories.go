@@ -39,7 +39,6 @@ func (c *MemoriesController) Register(r chi.Router) {
 	r.Get("/memories/store", c.status)
 	r.Post("/memories/store/create", c.hostOnly(c.createStore))
 	r.Post("/memories/store/locate", c.hostOnly(c.locateStore))
-	r.Post("/memories/store/move", c.hostOnly(c.moveStore))
 	r.Post("/memories/import", c.hostOnly(c.importArtifacts))
 	r.Get("/memories/import/runs", c.importRuns)
 	r.Post("/memories/export", c.hostOnly(c.export))
@@ -153,16 +152,12 @@ func (c *MemoriesController) locateStore(w http.ResponseWriter, r *http.Request)
 // LongMemoriesRoutes are the routes that copy and hash as much as the whole
 // store. They take as long as the store is large, so the REST time limit does
 // not apply to them.
-var LongMemoriesRoutes = []string{"/api/v1/memories/store/move", "/api/v1/memories/import", "/api/v1/memories/export"}
+var LongMemoriesRoutes = []string{"/api/v1/memories/import", "/api/v1/memories/export"}
 
-// longOperation is the context for a move, an import or an export. Once
-// started, these run to the end: a client that went away must not leave a store
-// half moved or an export half written.
+// longOperation is the context for an import or an export. Once started, these
+// run to the end: a client that went away must not leave an import half
+// recorded or an export half written.
 func longOperation(r *http.Request) context.Context { return context.WithoutCancel(r.Context()) }
-
-func (c *MemoriesController) moveStore(w http.ResponseWriter, r *http.Request) {
-	c.storeAction(w, r, func(p string) (memoriessvc.Status, error) { return c.Svc.Move(longOperation(r), p) })
-}
 
 func (c *MemoriesController) importArtifacts(w http.ResponseWriter, r *http.Request) {
 	report, err := c.Svc.Import(longOperation(r))

@@ -100,10 +100,6 @@ export function MemoriesSection({ titleHidden = false }: { titleHidden?: boolean
 		const folder = await pickFolder(t("settings.memories.locateTitle"));
 		if (folder) await run(() => memoriesApi.locateStore(folder), t("settings.memories.located"));
 	};
-	const chooseAndMove = async () => {
-		const folder = await pickFolder(t("settings.memories.moveTitle"));
-		if (folder) await run(() => memoriesApi.moveStore(folder), t("settings.memories.moved", { old: status?.homePath ?? "" }));
-	};
 	const exportAll = async () => {
 		const folder = await aoBridge.app.chooseDirectory({ title: t("settings.memories.exportTitle") });
 		if (!folder) return;
@@ -167,7 +163,6 @@ export function MemoriesSection({ titleHidden = false }: { titleHidden?: boolean
 								<>
 									<Button type="button" size="sm" variant="ghost" onClick={() => void run(() => aoBridge.app.openMemoriesPath(status.homePath))}>{t("settings.memories.openFolder")}</Button>
 									<Button type="button" size="sm" variant="ghost" onClick={() => void run(() => navigator.clipboard.writeText(status.homePath), t("settings.memories.copied"))}>{t("settings.memories.copyPath")}</Button>
-									<Button type="button" size="sm" variant="ghost" disabled={busy || !writable} onClick={() => void chooseAndMove()}>{t("settings.memories.move")}</Button>
 								</>
 							) : (
 								<>

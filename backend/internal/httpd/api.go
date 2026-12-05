@@ -366,8 +366,8 @@ func (a *API) Register(root chi.Router) {
 						serveWithSetupBudget(next, w, req, budget)
 						return
 					}
-					// Moving, importing or exporting memories copies and hashes as much as
-					// the whole store, which no fixed budget fits.
+					// Importing or exporting memories copies and hashes as much as the
+					// whole store, which no fixed budget fits.
 					if slices.Contains(controllers.LongMemoriesRoutes, chi.RouteContext(req.Context()).RoutePattern()) {
 						next.ServeHTTP(w, req)
 						return

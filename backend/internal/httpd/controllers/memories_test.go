@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -169,14 +170,15 @@ func TestMemoriesStoreLocationRules(t *testing.T) {
 		t.Fatalf("status after refused locate = %+v", status)
 	}
 
-	// Move: the copy is verified and the old folder is left in place.
-	moved := filepath.Join(api.root, "Moved")
-	api.json(http.MethodPost, "/memories/store/move", map[string]string{"path": moved}, http.StatusOK, &status)
-	if status.State != memories.StateReady || status.HomePath != moved {
-		t.Fatalf("status after move = %+v", status)
+	// The app does not move a store. A user who wants it elsewhere moves the
+	// folder and uses locate; there is no route that copies or relocates it.
+	api.json(http.MethodPost, "/memories/store/move", map[string]string{"path": filepath.Join(api.root, "Moved")}, http.StatusNotFound, nil)
+	api.json(http.MethodGet, "/memories/store", nil, http.StatusOK, &status)
+	if status.State != memories.StateReady || status.HomePath != home {
+		t.Fatalf("status after a refused move = %+v", status)
 	}
-	if _, err := memories.ReadMarker(home); err != nil {
-		t.Fatalf("the old folder is gone after a move: %v", err)
+	if _, err := os.Stat(filepath.Join(api.root, "Moved")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("something was created at the move target: %v", err)
 	}
 }
 
@@ -309,7 +311,7 @@ func TestMemoriesHostRoutesAreNotReachableFromThePhone(t *testing.T) {
 	api.json(http.MethodPost, "/memories/store/create", map[string]string{"path": home}, http.StatusOK, nil)
 
 	for _, call := range [][2]string{
-		{http.MethodPost, "/memories/store/create"}, {http.MethodPost, "/memories/store/locate"}, {http.MethodPost, "/memories/store/move"},
+		{http.MethodPost, "/memories/store/create"}, {http.MethodPost, "/memories/store/locate"},
 		{http.MethodPost, "/memories/import"}, {http.MethodPost, "/memories/export"}, {http.MethodPost, "/memories/trash/empty"},
 		{http.MethodPost, "/memories"}, {http.MethodPost, "/memories/engine/setup"}, {http.MethodPost, "/memories/engine/rebuild"},
 	} {

@@ -2,7 +2,6 @@ package memoriessvc
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,130 +12,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories"
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories/engine"
 )
-
-// A session records its folder as a full path inside the store. After the store
-// moves, its files must be served and tracked from the new place: the layout
-// resolves from the store in use, the row store reads the moved catalog, and
-// the owner of the recorded paths is told where they went.
-func TestMoveKeepsSessionFilesServedAndTrackedFromTheNewFolder(t *testing.T) {
-	ctx := context.Background()
-	root := t.TempDir()
-	var reported string
-	svc := New(Config{
-		Pointer: memories.FilePointer{Path: filepath.Join(root, "pointer.json")}, DataDir: filepath.Join(root, "data"), RuntimeRoot: filepath.Join(root, "runtime"),
-		OnMoved: func(_ context.Context, store *memories.Store) { reported = store.Home() },
-	})
-	t.Cleanup(func() { svc.Close(ctx) })
-	oldHome, newHome := filepath.Join(root, "First"), filepath.Join(root, "Second")
-	if _, err := svc.Create(ctx, oldHome); err != nil {
-		t.Fatal(err)
-	}
-
-	// A session keeps a file, and it gets a version.
-	const session = domain.SessionID("sess-1")
-	files := svc.SessionFiles()
-	dir := svc.SessionLayout().Dir(session)
-	if !strings.HasPrefix(dir, oldHome) {
-		t.Fatalf("session folder %s is not in the store at %s", dir, oldHome)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "report.html"), []byte("<p>kept</p>"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UTC()
-	if _, _, err := files.AddSessionArtifacts(ctx, session, []domain.SessionArtifactRegistration{{Path: "report.html"}}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := files.AppendSessionArtifactVersion(ctx, domain.SessionArtifactVersion{
-		SessionID: session, Path: "report.html", SHA256: "sha-1", ContentType: "text/html", ModTime: now, CreatedAt: now,
-	}, 50); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := svc.Move(ctx, newHome); err != nil {
-		t.Fatal(err)
-	}
-
-	if reported != newHome {
-		t.Fatalf("the move was reported with the store at %q, want %q", reported, newHome)
-	}
-	moved := svc.SessionLayout().Dir(session)
-	if want := filepath.Join(newHome, strings.TrimPrefix(dir, oldHome)); moved != want {
-		t.Fatalf("session folder after the move = %s, want %s", moved, want)
-	}
-	if data, err := os.ReadFile(filepath.Join(moved, "report.html")); err != nil || string(data) != "<p>kept</p>" {
-		t.Fatalf("the session's file at the new place = %q, %v", data, err)
-	}
-	// The row store handed out before the move follows the store in use.
-	rows, err := files.ListSessionArtifacts(ctx, session)
-	if err != nil || len(rows) != 1 || rows[0].Path != "report.html" || rows[0].RegisteredAt == nil {
-		t.Fatalf("session files after the move = %+v, %v", rows, err)
-	}
-	if history, err := files.ListSessionArtifactVersions(ctx, session, "report.html"); err != nil || len(history) != 1 {
-		t.Fatalf("history after the move = %+v, %v", history, err)
-	}
-	// Tracking goes on: a new version is recorded in the new folder's catalog.
-	if _, _, err := files.AppendSessionArtifactVersion(ctx, domain.SessionArtifactVersion{
-		SessionID: session, Path: "report.html", SHA256: "sha-2", ContentType: "text/html", ModTime: now, CreatedAt: now,
-	}, 50); err != nil {
-		t.Fatalf("recording a version after the move: %v", err)
-	}
-	if history, _ := files.ListSessionArtifactVersions(ctx, session, "report.html"); len(history) != 2 {
-		t.Fatalf("history after a version at the new place = %+v", history)
-	}
-	if status := svc.Status(ctx); status.State != memories.StateReady || status.HomePath != newHome {
-		t.Fatalf("status after the move = %+v", status)
-	}
-}
-
-// A move that fails leaves the store where it was, usable, and takes its
-// partial copy away so that trying again is not refused for finding leftovers.
-func TestFailedMoveLeavesTheStoreInUseAndNoPartialCopy(t *testing.T) {
-	ctx := context.Background()
-	root := t.TempDir()
-	svc := newTestService(t, memories.FilePointer{Path: filepath.Join(root, "pointer.json")})
-	oldHome, target := filepath.Join(root, "First"), filepath.Join(root, "Second")
-	if _, err := svc.Create(ctx, oldHome); err != nil {
-		t.Fatal(err)
-	}
-	store, err := svc.Store(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := store.CreateMemory(ctx, memories.NewMemory{ScopeKind: memories.ScopeUser, ScopeID: "me", Title: "Notes"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.AddFile(ctx, m.ID, memories.FileInput{RelPath: "a.txt", Content: strings.NewReader("one")}); err != nil {
-		t.Fatal(err)
-	}
-
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel() // the copy stops at its first file
-	if _, err := svc.Move(cancelled, target); err == nil {
-		t.Fatal("a cancelled move succeeded")
-	}
-
-	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the partial copy is still at %s (%v)", target, err)
-	}
-	if status := svc.Status(ctx); status.State != memories.StateReady || status.HomePath != oldHome {
-		t.Fatalf("status after the failed move = %+v", status)
-	}
-	again, err := svc.Store(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := again.AddFile(ctx, m.ID, memories.FileInput{RelPath: "b.txt", Content: strings.NewReader("two")}); err != nil {
-		t.Fatalf("the store refuses writes after a failed move: %v", err)
-	}
-	// And the move works when tried again.
-	if _, err := svc.Move(ctx, target); err != nil {
-		t.Fatalf("second attempt: %v", err)
-	}
-}
 
 // Asking to set the engine up while it is running must change nothing. It used
 // to leave the state at "installing" for good, after which every setup and
@@ -187,5 +62,98 @@ func TestStartWithNothingToStartLeavesATrueState(t *testing.T) {
 	svc.mu.Unlock()
 	if state != EngineStopped {
 		t.Fatalf("state = %q, want %q", state, EngineStopped)
+	}
+}
+
+// The app does not move a store; the user can. They close the app, move the
+// folder, and point the app at it with Locate (or reinstall and locate it on
+// another drive). A session's files must then be served and tracked from where
+// the folder is now, with their history, and nothing new is created.
+func TestSessionFilesFollowAStoreTheUserRelocatedByHand(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	pointer := memories.FilePointer{Path: filepath.Join(root, "pointer.json")}
+	oldHome, newHome := filepath.Join(root, "First"), filepath.Join(root, "Second")
+	const session = domain.SessionID("sess-1")
+	now := time.Now().UTC()
+
+	first := New(Config{Pointer: pointer, DataDir: filepath.Join(root, "data"), RuntimeRoot: filepath.Join(root, "runtime")})
+	if _, err := first.Create(ctx, oldHome); err != nil {
+		t.Fatal(err)
+	}
+	dir := first.SessionLayout().Dir(session)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "report.html"), []byte("<p>kept</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := first.SessionFiles().AddSessionArtifacts(ctx, session, []domain.SessionArtifactRegistration{{Path: "report.html"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := first.SessionFiles().AppendSessionArtifactVersion(ctx, domain.SessionArtifactVersion{
+		SessionID: session, Path: "report.html", SHA256: "sha-1", ContentType: "text/html", ModTime: now, CreatedAt: now,
+	}, 50); err != nil {
+		t.Fatal(err)
+	}
+	storeID := first.Status(ctx).StoreID
+	first.Close(ctx)
+
+	// The user moves the folder while the app is closed.
+	if err := os.Rename(oldHome, newHome); err != nil {
+		t.Fatal(err)
+	}
+
+	var opened []string
+	svc := New(Config{
+		Pointer: pointer, DataDir: filepath.Join(root, "data"), RuntimeRoot: filepath.Join(root, "runtime"),
+		OnReady: func(_ context.Context, store *memories.Store) { opened = append(opened, store.Home()) },
+	})
+	t.Cleanup(func() { svc.Close(ctx) })
+	svc.Open(ctx)
+	// The folder is reported missing, and nothing is made in its place.
+	if status := svc.Status(ctx); status.State != memories.StateMissing || status.HomePath != oldHome {
+		t.Fatalf("status before locate = %+v", status)
+	}
+	if _, err := os.Stat(oldHome); !os.IsNotExist(err) {
+		t.Fatalf("something was created where the folder used to be: %v", err)
+	}
+	if rows, err := svc.SessionFiles().ListSessionArtifacts(ctx, session); err != nil || len(rows) != 0 {
+		t.Fatalf("session files while the folder is missing = %v, %v; want none and no error", rows, err)
+	}
+
+	status, err := svc.Locate(ctx, newHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.State != memories.StateReady || status.HomePath != newHome || status.StoreID != storeID {
+		t.Fatalf("status after locate = %+v, want the same store at %s", status, newHome)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for len(opened) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(opened) == 0 || opened[len(opened)-1] != newHome {
+		t.Fatalf("the located store was not announced for repair: %v", opened)
+	}
+	moved := svc.SessionLayout().Dir(session)
+	if !strings.HasPrefix(moved, newHome) {
+		t.Fatalf("session folder = %s, want it under %s", moved, newHome)
+	}
+	if data, err := os.ReadFile(filepath.Join(moved, "report.html")); err != nil || string(data) != "<p>kept</p>" {
+		t.Fatalf("the session's file = %q, %v", data, err)
+	}
+	files := svc.SessionFiles()
+	rows, err := files.ListSessionArtifacts(ctx, session)
+	if err != nil || len(rows) != 1 || rows[0].Path != "report.html" || rows[0].RegisteredAt == nil {
+		t.Fatalf("session files after locate = %+v, %v", rows, err)
+	}
+	if _, _, err := files.AppendSessionArtifactVersion(ctx, domain.SessionArtifactVersion{
+		SessionID: session, Path: "report.html", SHA256: "sha-2", ContentType: "text/html", ModTime: now, CreatedAt: now,
+	}, 50); err != nil {
+		t.Fatalf("recording a version at the new place: %v", err)
+	}
+	if history, _ := files.ListSessionArtifactVersions(ctx, session, "report.html"); len(history) != 2 {
+		t.Fatalf("history at the new place = %+v, want both versions", history)
 	}
 }

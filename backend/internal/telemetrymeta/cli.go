@@ -99,7 +99,6 @@ var legacyActorlessUserCLICommands = map[string]struct{}{
 	"ao memory store":                           {},
 	"ao memory store create":                    {},
 	"ao memory store locate":                    {},
-	"ao memory store move":                      {},
 	"ao memory store status":                    {},
 	"ao memory trash":                           {},
 	"ao memory trash empty":                     {},

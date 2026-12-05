@@ -179,10 +179,11 @@ func TestEarlierSessionFilesAreMovedOnce(t *testing.T) {
 	}
 }
 
-// A session records its folder as a full path. After the store moves, and at
-// every start, the sessions whose folder is in the old copy of this store
-// follow it; everything else is left alone. Running it at start is what covers
-// a process that ended right after the pointer switched.
+// A session records its folder as a full path. The app does not move a store,
+// but the user can copy or move its folder and point the app at it. Every time
+// a store is opened, the sessions whose folder is in another copy of this
+// store, or in a store folder that is gone, follow it; everything else is left
+// alone.
 func TestSessionFoldersAreRepairedToTheStoreInUse(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -192,11 +193,16 @@ func TestSessionFoldersAreRepairedToTheStoreInUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The pointer switches; the process ends before any session was rebound.
-	if _, err := first.Move(ctx, pointer, newHome, nil); err != nil {
+	_ = first.Close()
+	// The user copies the folder to another place and points the app at the copy.
+	// The original is still there, complete, with the same store id.
+	if err := os.CopyFS(newHome, os.DirFS(oldHome)); err != nil {
 		t.Fatal(err)
 	}
-	_ = first.Close()
+	_ = os.Remove(filepath.Join(newHome, "datadir.lock"))
+	if _, err := memories.Locate(pointer, newHome, nil); err != nil {
+		t.Fatal(err)
+	}
 	store, err := memories.Open(ctx, pointer)
 	if err != nil {
 		t.Fatal(err)

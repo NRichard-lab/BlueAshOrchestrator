@@ -591,51 +591,6 @@ func TestKeywordSearchNeedsNoEngine(t *testing.T) {
 	}
 }
 
-func TestMoveCopiesVerifiesAndLeavesTheOriginal(t *testing.T) {
-	l := newLab(t)
-	s := l.create("Old")
-	ctx := context.Background()
-	m := l.memory(s, "Portable")
-	a := add(t, s, m.ID, "a.txt", []byte("v1"))
-	add(t, s, m.ID, "a.txt", []byte("v2"))
-	oldHome, id := s.Home(), s.ID()
-	if err := s.PutShareLink(ctx, ShareLink{ControlPlaneURL: "https://cloud.example", AttachmentID: a.ID, ShareID: "share-1", URL: "https://cloud.example/s/1"}); err != nil {
-		t.Fatal(err)
-	}
-	before := tree(t, filepath.Join(oldHome, libraryDir))
-
-	if _, err := s.Move(ctx, l.pointer, filepath.Join(oldHome, "inside"), nil); !errors.Is(err, ErrReservedLocation) {
-		t.Fatalf("Move inside itself = %v", err)
-	}
-	status, err := s.Move(ctx, l.pointer, filepath.Join(l.root, "New"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status.State != StateReady || status.StoreID != id || status.HomePath != filepath.Join(l.root, "New") {
-		t.Fatalf("status after move = %+v", status)
-	}
-	_ = s.Close()
-	if after := tree(t, filepath.Join(oldHome, libraryDir)); len(after) != len(before) {
-		t.Fatal("the original folder was changed by the move")
-	}
-	if _, err := ReadMarker(oldHome); err != nil {
-		t.Fatalf("the original is no longer a store: %v", err)
-	}
-
-	moved, err := Open(ctx, l.pointer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer moved.Close()
-	report, err := moved.Verify(ctx)
-	if err != nil || len(report.Problems) != 0 || report.Versions != 2 {
-		t.Fatalf("Verify at new home = %+v, %v", report, err)
-	}
-	if links, _ := moved.ShareLinks(ctx, ""); len(links) != 1 || links[0].AttachmentID != a.ID {
-		t.Fatalf("share links after move = %+v", links)
-	}
-}
-
 func TestSecondProcessOpensReadOnly(t *testing.T) {
 	l := newLab(t)
 	s := l.create("Memories")
