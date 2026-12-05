@@ -529,11 +529,12 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 	}
 	defer s.mu.Unlock()
 
-	// The copy is built in a folder this move creates beside the target, and
-	// only that folder is ever removed on failure. The target itself is not
-	// written until the copy is complete and verified, so whatever another
-	// program or the user puts there in the meantime is never this move's to
-	// delete.
+	// The copy is built in a folder this move creates beside the target. The
+	// target is not touched until the copy is complete and verified, and then
+	// only by creating: nothing at the target is ever deleted or replaced to make
+	// room. On failure this move removes its own folder and the entries it
+	// created, and nothing else, so whatever another program or the user puts
+	// there in the meantime is never this move's to delete.
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return Status{}, err
 	}
@@ -542,10 +543,19 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 		return Status{}, err
 	}
 	moved := false
+	var published []string // entries this move created in the target
+	madeTarget := false
 	defer func() {
-		if !moved {
-			_ = os.RemoveAll(staging)
+		if moved {
+			return
 		}
+		for _, entry := range published {
+			_ = os.RemoveAll(entry)
+		}
+		if madeTarget {
+			_ = os.Remove(target) // only if nothing else is in it
+		}
+		_ = os.RemoveAll(staging)
 	}()
 	beforeMoveCopy()
 
@@ -618,15 +628,54 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 	}
 	_ = os.WriteFile(filepath.Join(staging, readmeName), []byte(readmeText(target)), 0o600)
 
-	// Put the finished copy in place. An empty folder the user chose is removed
-	// to make room; os.Remove refuses a folder that has anything in it, so a file
-	// that appeared there since the check stops the move instead of being lost.
-	if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return Status{}, fmt.Errorf("%s is no longer empty; nothing was moved and the original at %s is unchanged: %w", target, s.home, err)
+	// The search index is not copied, so the copy must not claim one. This is
+	// part of the copy, done before anything points at it: a process that ended
+	// right after the switch must not find a folder that says it has an index.
+	if err := resetIndexIn(ctx, staging); err != nil {
+		return Status{}, fmt.Errorf("prepare the copied catalog: %w (the original at %s is unchanged)", err, s.home)
 	}
-	if err := os.Rename(staging, target); err != nil {
-		return Status{}, fmt.Errorf("put the copy in place at %s: %w (the original at %s is unchanged)", target, err, s.home)
+
+	// Publish. The target must be a real, empty folder: one this move makes, or
+	// the empty one the user chose. A file or a link that appeared at the target
+	// itself is not a folder, and is left exactly as it is.
+	switch err := os.Mkdir(target, 0o700); {
+	case err == nil:
+		madeTarget = true
+	case !errors.Is(err, fs.ErrExist):
+		return Status{}, err
 	}
+	if info, err := os.Lstat(target); err != nil {
+		return Status{}, err
+	} else if !info.IsDir() {
+		return Status{}, fmt.Errorf("%s is not a folder; nothing was moved and the original at %s is unchanged", target, s.home)
+	}
+	if entries, err := os.ReadDir(target); err != nil {
+		return Status{}, err
+	} else if len(entries) > 0 {
+		return Status{}, fmt.Errorf("%s is no longer empty; nothing was moved and the original at %s is unchanged", target, s.home)
+	}
+	entries, err := os.ReadDir(staging)
+	if err != nil {
+		return Status{}, err
+	}
+	// Folders first, the marker last: the target is not a store until every part of it is there.
+	var folders, others []string
+	for _, entry := range entries {
+		switch {
+		case entry.Name() == MarkerName:
+		case entry.IsDir():
+			folders = append(folders, entry.Name())
+		default:
+			others = append(others, entry.Name())
+		}
+	}
+	for _, name := range append(append(folders, others...), MarkerName) {
+		if err := publishEntry(filepath.Join(staging, name), filepath.Join(target, name)); err != nil {
+			return Status{}, fmt.Errorf("put %s in place at %s: %w (the original at %s is unchanged)", name, target, err, s.home)
+		}
+		published = append(published, filepath.Join(target, name))
+	}
+	_ = os.RemoveAll(staging)
 	moved = true // from here the copy is the user's folder, never removed by this code
 	if err := pointer.Write(Pointer{HomePath: target, StoreID: s.marker.StoreID}); err != nil {
 		return Status{}, fmt.Errorf("the copy at %s is complete, but it could not be made the Memories folder: %w (the original at %s is still in use)", target, err, s.home)
@@ -635,6 +684,48 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 	// refused instead of committing into it after it was copied.
 	s.closed.Store(true)
 	return Inspect(pointer), nil
+}
+
+// publishEntry puts one finished entry of a move at its place in the target
+// without replacing anything. A folder is renamed in: no platform lets a folder
+// rename replace a file or a folder that has anything in it. A file is created
+// exclusively and copied, because a file rename does replace.
+func publishEntry(from, to string) error {
+	info, err := os.Lstat(from)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(to); err == nil {
+		return fmt.Errorf("%s already exists", to)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if info.IsDir() {
+		return os.Rename(from, to)
+	}
+	_, err = copyVerified(from, to) // creates with O_EXCL
+	return err
+}
+
+// resetIndexIn marks the catalog of a store folder as having no search index,
+// and queues every file for indexing again.
+func resetIndexIn(ctx context.Context, home string) error {
+	db, err := openCatalog(ctx, home, false)
+	if err != nil {
+		return err
+	}
+	for _, statement := range []string{
+		`DELETE FROM index_state`,
+		`INSERT INTO store_meta (key, value) VALUES ('engine_initialized', 'false') ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		// Leave one file behind: the folder is renamed into place next.
+		`PRAGMA wal_checkpoint(TRUNCATE)`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			_ = db.Close()
+			return err
+		}
+	}
+	return db.Close()
 }
 
 // beforeMoveCopy runs after a move has made its staging folder and before it

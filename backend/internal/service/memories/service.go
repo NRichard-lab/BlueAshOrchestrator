@@ -343,12 +343,8 @@ func (s *Service) Move(ctx context.Context, path string) (Status, error) {
 	if s.cfg.OnMoved != nil {
 		s.cfg.OnMoved(ctx, moved)
 	}
-	if err := moved.SetMeta(ctx, "engine_initialized", "false"); err != nil {
-		return Status{}, err
-	}
-	if err := moved.ClearIndexState(ctx, ""); err != nil {
-		return Status{}, err
-	}
+	// The copy already says it has no index: that was written into its catalog
+	// before the pointer switched, so there is nothing to mark here.
 	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err == nil {
 		go s.startEngine(context.WithoutCancel(ctx), false)
 	}
