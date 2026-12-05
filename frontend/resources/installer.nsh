@@ -18,6 +18,13 @@
 ;     patched after the fact, so before running it the installer moves state to
 ;     a sibling folder on the same volume and moves it back afterwards. If the
 ;     move fails, setup stops before the old uninstaller runs.
+;
+; Memories are not in $INSTDIR at all. They live in a folder the user chooses,
+; default %LOCALAPPDATA%\<product>\Memories, recorded in
+; HKCU\Software\<product>\Memories. Neither is touched by this uninstaller:
+; the template deletes only $INSTDIR and its own two registry keys, which are
+; named by the app GUID. The page below records the folder a first-time user
+; picks; the app creates or adopts the store there when it next starts.
 
 !include LogicLib.nsh
 
@@ -26,6 +33,8 @@
 Var pid
 
 !define BA_STASH_SUFFIX "-preserved-state"
+!define BA_MEMORIES_KEY "Software\${PRODUCT_NAME}\Memories"
+!define BA_MEMORIES_MARKER "blueash-memories.json"
 
 ; ---- helpers; $R9 = install folder, $R8 = its stash, $R7 = first error ("" = ok)
 
@@ -136,6 +145,93 @@ Var pid
     Var baGuardDone
     Var baUninstallFailedToStart
     Var baUninstallCode
+
+    ; ---- Memories folder page
+    !include nsDialogs.nsh
+    Var baMemDialog
+    Var baMemPath
+    Var baMemPathField
+    Var baMemNote
+    Var baMemChosen
+
+    Function baMemoriesDescribe
+      ${If} ${FileExists} "$baMemPath\${BA_MEMORIES_MARKER}"
+        ${NSD_SetText} $baMemNote "Memories are already in this folder. They will be used as they are."
+      ${Else}
+        ${NSD_SetText} $baMemNote "A new, empty Memories folder will be made here the first time ${PRODUCT_NAME} starts."
+      ${EndIf}
+    FunctionEnd
+
+    Function baMemoriesChanged
+      Pop $1
+      ${NSD_GetText} $baMemPathField $baMemPath
+      Call baMemoriesDescribe
+    FunctionEnd
+
+    Function baMemoriesBrowse
+      Pop $1
+      nsDialogs::SelectFolderDialog "Choose the folder for your Memories" "$baMemPath"
+      Pop $1
+      ${If} $1 != error
+        ${NSD_SetText} $baMemPathField "$1"
+      ${EndIf}
+    FunctionEnd
+
+    Function baMemoriesPageShow
+      ; An update, a silent install and the elevated instance never ask, and never
+      ; change where an existing store is.
+      ${If} ${isUpdated}
+      ${OrIf} ${Silent}
+      ${OrIf} ${UAC_IsInnerInstance}
+        Abort
+      ${EndIf}
+      ReadRegStr $0 HKCU "${BA_MEMORIES_KEY}" "HomePath"
+      ${If} $0 != ""
+        Abort
+      ${EndIf}
+      ${If} $baMemPath == ""
+        ReadRegStr $baMemPath HKCU "${BA_MEMORIES_KEY}" "SetupChoice"
+      ${EndIf}
+      ${If} $baMemPath == ""
+        StrCpy $baMemPath "$LOCALAPPDATA\${PRODUCT_NAME}\Memories"
+      ${EndIf}
+      !insertmacro MUI_HEADER_TEXT "Choose Memories Folder" "Where ${PRODUCT_NAME} keeps what you ask it to remember."
+      nsDialogs::Create 1018
+      Pop $baMemDialog
+      ${If} $baMemDialog == error
+        Abort
+      ${EndIf}
+      ${NSD_CreateLabel} 0 0 100% 40u "Memories are kept in a folder of their own, outside the program folder. Installing, updating or removing ${PRODUCT_NAME} never deletes that folder, and reinstalling finds it again. Only you delete it."
+      Pop $0
+      ${NSD_CreateLabel} 0 46u 100% 10u "Memories folder:"
+      Pop $0
+      ${NSD_CreateText} 0 58u 78% 13u "$baMemPath"
+      Pop $baMemPathField
+      ${NSD_CreateBrowseButton} 80% 57u 20% 15u "Browse..."
+      Pop $0
+      ${NSD_OnClick} $0 baMemoriesBrowse
+      ${NSD_CreateLabel} 0 78u 100% 24u ""
+      Pop $baMemNote
+      Call baMemoriesDescribe
+      ${NSD_OnChange} $baMemPathField baMemoriesChanged
+      nsDialogs::Show
+    FunctionEnd
+
+    Function baMemoriesPageLeave
+      ${NSD_GetText} $baMemPathField $baMemPath
+      ${If} $baMemPath == ""
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Choose a folder for your Memories."
+        Abort
+      ${EndIf}
+      ; The program folder is removed on uninstall, so Memories cannot be inside it.
+      StrLen $0 "$INSTDIR"
+      StrCpy $1 "$baMemPath" $0
+      ${If} $1 == "$INSTDIR"
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Memories cannot be kept inside the program folder ($INSTDIR), because removing the program removes that folder. Choose a folder somewhere else."
+        Abort
+      ${EndIf}
+      StrCpy $baMemChosen "1"
+    FunctionEnd
 
     ; Push <install folder>; Call; Pop <"" or error>. Moves state to the sibling stash, all or nothing.
     Function baStashState
@@ -270,6 +366,10 @@ Var pid
 
 ; ---- template hooks
 
+!macro customPageAfterChangeDir
+  Page custom baMemoriesPageShow baMemoriesPageLeave
+!macroend
+
 !macro customCheckAppRunning
   !insertmacro IS_POWERSHELL_AVAILABLE
   !insertmacro _CHECK_APP_RUNNING
@@ -322,6 +422,12 @@ Var pid
     SetFileAttributes "$INSTDIR\data" HIDDEN
     SetFileAttributes "$INSTDIR\electron" HIDDEN
     SetFileAttributes "$INSTDIR\ao-home.json" HIDDEN
+  ${EndIf}
+
+  ; The folder picked on the Memories page. Written only when the page was shown
+  ; and accepted, so an update or a silent install never changes it.
+  ${If} $baMemChosen == "1"
+    WriteRegStr HKCU "${BA_MEMORIES_KEY}" "SetupChoice" "$baMemPath"
   ${EndIf}
 
   ; Tells the next installer that this version's uninstaller leaves state alone.

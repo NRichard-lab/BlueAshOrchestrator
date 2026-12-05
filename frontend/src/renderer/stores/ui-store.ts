@@ -32,6 +32,7 @@ export type GlobalSettingsSection =
 	| "general"
 	| "harness"
 	| "localProviders"
+	| "memories"
 	| "teams"
 	| "billing"
 	| "remoteHosts"

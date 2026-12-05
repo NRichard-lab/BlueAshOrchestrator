@@ -303,6 +303,8 @@ const api = {
 				restartRequired: boolean;
 			}>,
 		chooseDirectory: (input?: string | { title?: string; defaultPath?: string }) => ipcRenderer.invoke("app:chooseDirectory", input) as Promise<string | null>,
+		/** Opens a Memories folder, or shows a file inside one, in the file manager. Any other path is refused. */
+		openMemoriesPath: (target: string) => ipcRenderer.invoke("app:openMemoriesPath", target) as Promise<void>,
 		checkGitRepository: (remoteUrl: string) => ipcRenderer.invoke("app:checkGitRepository", remoteUrl) as Promise<boolean>,
 		openExternal: (url: string) => ipcRenderer.invoke("app:openExternal", url) as Promise<void>,
 		showPrivacyGuide: (request: PrivacyGuideRequest) => ipcRenderer.invoke("app:showPrivacyGuide", request) as Promise<void>,

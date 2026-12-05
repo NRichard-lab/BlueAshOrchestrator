@@ -66,6 +66,7 @@ import {
 	defaultInstallHomeRecord,
 	type InstallHomePaths,
 } from "./main/install-home";
+import { MEMORIES_MARKER_FILE, memoriesHomeOf } from "./main/memories-path";
 import { DesktopTelemetryController } from "./main/desktop-telemetry-controller";
 import { TelemetryIdentityController } from "./main/telemetry-identity";
 import { disableUpdateSettingsOnDisk, readUpdateSettings, type UpdateSettings, type UpdateStatus } from "./main/update-settings";
@@ -3831,6 +3832,22 @@ ipcMain.handle("app:chooseDirectory", async (_event, input?: string | { title?: 
 		? input.defaultPath.trim()
 		: "";
 	return chooseDirectory(title?.trim() || "Choose a git repository", defaultPath === "~/ao/projects" ? path.join(os.homedir(), "ao", "projects") : undefined);
+});
+// Opens the user's Memories folder (or shows a file in it) in the file manager. The renderer
+// names the path, so it is honoured only when it is a Memories home or inside one: the folder
+// itself, or one of its parents, must hold the store marker.
+ipcMain.handle("app:openMemoriesPath", async (_event, target: unknown) => {
+	if (typeof target !== "string" || !path.isAbsolute(target)) throw new Error("A Memories path must be absolute.");
+	const resolved = path.resolve(target);
+	const inStore = memoriesHomeOf(resolved, (dir) => existsSync(path.join(dir, MEMORIES_MARKER_FILE)));
+	if (!inStore) throw new Error("That path is not in a Memories folder.");
+	const info = await stat(resolved);
+	if (info.isDirectory()) {
+		const error = await shell.openPath(resolved);
+		if (error) throw new Error(error);
+	} else {
+		shell.showItemInFolder(resolved);
+	}
 });
 ipcMain.handle("app:checkGitRepository", async (_event, remoteUrl: string) => {
 	await ensureShellEnv();

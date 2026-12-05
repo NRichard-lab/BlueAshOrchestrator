@@ -32,6 +32,7 @@ export const aoBridge: AoBridge =
 				throw new Error("Storage location requires the desktop app.");
 			},
 			chooseDirectory: async () => null,
+			openMemoriesPath: async () => undefined,
 			checkGitRepository: async () => true,
 			openExternal: async (url: string) => {
 				window.open(url, "_blank", "noopener,noreferrer");
