@@ -21,10 +21,10 @@ import (
 func TestMoveKeepsSessionFilesServedAndTrackedFromTheNewFolder(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	var movedFrom, movedTo string
+	var reported string
 	svc := New(Config{
 		Pointer: memories.FilePointer{Path: filepath.Join(root, "pointer.json")}, DataDir: filepath.Join(root, "data"), RuntimeRoot: filepath.Join(root, "runtime"),
-		OnMoved: func(_ context.Context, oldHome, newHome string) { movedFrom, movedTo = oldHome, newHome },
+		OnMoved: func(_ context.Context, store *memories.Store) { reported = store.Home() },
 	})
 	t.Cleanup(func() { svc.Close(ctx) })
 	oldHome, newHome := filepath.Join(root, "First"), filepath.Join(root, "Second")
@@ -59,8 +59,8 @@ func TestMoveKeepsSessionFilesServedAndTrackedFromTheNewFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if movedFrom != oldHome || movedTo != newHome {
-		t.Fatalf("the move was reported as %q -> %q, want %q -> %q", movedFrom, movedTo, oldHome, newHome)
+	if reported != newHome {
+		t.Fatalf("the move was reported with the store at %q, want %q", reported, newHome)
 	}
 	moved := svc.SessionLayout().Dir(session)
 	if want := filepath.Join(newHome, strings.TrimPrefix(dir, oldHome)); moved != want {

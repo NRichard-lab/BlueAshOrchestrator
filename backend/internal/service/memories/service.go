@@ -45,8 +45,10 @@ type Config struct {
 	// opened. The daemon uses it to move the files of earlier sessions in.
 	OnReady func(ctx context.Context, store *memories.Store)
 	// OnMoved is called after the store moved to another folder, before the move
-	// returns, so whatever recorded paths inside the old folder can follow it.
-	OnMoved func(ctx context.Context, oldHome, newHome string)
+	// returns, so whatever recorded paths inside the old folder can follow it. It
+	// is a convenience, not the guarantee: the same repair has to run from OnReady,
+	// because the process can end between the pointer switch and this call.
+	OnMoved func(ctx context.Context, store *memories.Store)
 	// SessionExists reports whether a session is known. Nil means every id is.
 	SessionExists func(ctx context.Context, id domain.SessionID) bool
 }
@@ -93,6 +95,8 @@ type Service struct {
 	closed      bool
 	// syncCancel ends the index sync in flight.
 	syncCancel context.CancelFunc
+	// syncFn runs one sync pass; nil means engine.Sync. Tests replace it.
+	syncFn func(ctx context.Context, store *memories.Store, eng *engine.Engine) (engine.SyncReport, error)
 	// workCancel and workDone belong to an engine setup or start in flight.
 	workCancel context.CancelFunc
 	workDone   chan struct{}
@@ -315,7 +319,6 @@ func (s *Service) Move(ctx context.Context, path string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	oldHome := store.Home()
 	s.mu.Lock()
 	wasRunning := s.eng != nil
 	s.mu.Unlock()
@@ -338,7 +341,7 @@ func (s *Service) Move(ctx context.Context, path string) (Status, error) {
 		return Status{}, err
 	}
 	if s.cfg.OnMoved != nil {
-		s.cfg.OnMoved(ctx, oldHome, moved.Home())
+		s.cfg.OnMoved(ctx, moved)
 	}
 	if err := moved.SetMeta(ctx, "engine_initialized", "false"); err != nil {
 		return Status{}, err
@@ -679,64 +682,79 @@ func (s *Service) watchEngine(ctx context.Context, eng *engine.Engine) {
 // catch up. It returns at once; syncs never overlap.
 func (s *Service) Changed() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.eng == nil || s.store == nil || s.closed {
-		s.mu.Unlock()
 		return
 	}
 	if s.syncing {
+		// A pass is running, or one for an engine that was just stopped is still
+		// unwinding. Either way the worker looks again before it leaves.
 		s.syncAgain = true
-		s.mu.Unlock()
 		return
 	}
 	s.syncing = true
-	store, eng := s.store, s.eng
-	s.mu.Unlock()
-	go func() {
-		for {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-			s.mu.Lock()
-			s.syncCancel = cancel
-			stale := s.eng != eng || s.closed
+	go s.syncLoop()
+}
+
+// syncLoop brings the index up to date and keeps going while more is asked of
+// it. There is one worker at a time. Each pass works for the engine that is
+// running when the pass begins, so a worker whose engine was stopped does not
+// drop the request made for the engine that replaced it: it runs the next pass
+// for that engine instead.
+func (s *Service) syncLoop() {
+	for {
+		s.mu.Lock()
+		store, eng := s.store, s.eng
+		if eng == nil || store == nil || s.closed {
+			s.syncing, s.syncAgain = false, false
 			s.mu.Unlock()
-			var report engine.SyncReport
-			err := context.Canceled
-			if !stale {
-				report, err = engine.Sync(ctx, store, eng)
-			}
-			stopped := ctx.Err() != nil || stale
-			cancel()
-			now := time.Now().UTC()
-			s.mu.Lock()
-			s.syncCancel = nil
-			if stopped {
-				// Ended with its engine. Nothing was recorded as failed; the next start resumes.
-				err = nil
-				s.syncAgain = false
-			}
-			if err != nil {
-				s.engineErr = "index sync: " + err.Error()
-			} else if !stopped {
-				s.lastSync = &now
-				if strings.HasPrefix(s.engineErr, "index sync: ") {
-					s.engineErr = ""
-				}
-			}
-			again := s.syncAgain && err == nil && s.eng == eng && !s.closed
-			s.syncAgain = false
-			if !again {
-				s.syncing = false
-			}
-			s.mu.Unlock()
-			if err != nil {
-				s.log.Warn("search index sync", "err", err)
-			} else if report != (engine.SyncReport{}) {
-				s.log.Info("search index synced", "indexed", report.Indexed, "removed", report.Removed, "skipped", report.Skipped, "failed", report.Failed)
-			}
-			if !again {
-				return
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		s.syncCancel = cancel
+		s.syncAgain = false // what was asked so far is this pass's to do
+		run := s.syncFn
+		s.mu.Unlock()
+		if run == nil {
+			run = engine.Sync
+		}
+
+		report, err := run(ctx, store, eng)
+		stopped := ctx.Err() != nil
+		cancel()
+
+		now := time.Now().UTC()
+		s.mu.Lock()
+		s.syncCancel = nil
+		replaced := s.eng != eng
+		switch {
+		case stopped || replaced:
+			// Ended with its engine. Nothing was recorded as failed.
+			err = nil
+		case err != nil:
+			s.engineErr = "index sync: " + err.Error()
+		default:
+			s.lastSync = &now
+			if strings.HasPrefix(s.engineErr, "index sync: ") {
+				s.engineErr = ""
 			}
 		}
-	}()
+		// Another pass when more was asked meanwhile, or when another engine took
+		// over while this pass unwound: its start asked, and found this worker busy.
+		again := !s.closed && s.eng != nil && (replaced || (s.syncAgain && err == nil && !stopped))
+		if !again {
+			s.syncing, s.syncAgain = false, false
+		}
+		s.mu.Unlock()
+		if err != nil {
+			s.log.Warn("search index sync", "err", err)
+		} else if report != (engine.SyncReport{}) {
+			s.log.Info("search index synced", "indexed", report.Indexed, "removed", report.Removed, "skipped", report.Skipped, "failed", report.Failed)
+		}
+		if !again {
+			return
+		}
+	}
 }
 
 // ---- session files

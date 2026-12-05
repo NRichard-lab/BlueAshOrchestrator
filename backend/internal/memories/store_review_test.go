@@ -179,3 +179,54 @@ func TestEmptyTrashSparesAMemoryRestoredWhileItWaited(t *testing.T) {
 		t.Fatalf("the restored memory lost its version content: %v", err)
 	}
 }
+
+// A move never deletes what it did not make. The target was empty when it was
+// checked, but another program, or the user, can put a file there while the
+// copy runs. Whether the move then fails part-way or reaches the end, that
+// file survives, the original store stays in use, and nothing of the move is
+// left behind.
+func TestMoveNeverDeletesAFileThatAppearsInTheTarget(t *testing.T) {
+	for name, cancelDuringCopy := range map[string]bool{"the copy fails": true, "the copy completes": false} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t)
+			s := l.create("Memories")
+			m := l.memory(s, "Notes")
+			addText(t, s, m.ID, "a.txt", "one")
+			target := filepath.Join(l.root, "Chosen")
+			if err := os.MkdirAll(target, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			theirs := filepath.Join(target, "someone-elses.txt")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			beforeMoveCopy = func() {
+				if err := os.WriteFile(theirs, []byte("not ours"), 0o600); err != nil {
+					t.Error(err)
+				}
+				if cancelDuringCopy {
+					cancel()
+				}
+			}
+			t.Cleanup(func() { beforeMoveCopy = func() {} })
+
+			if _, err := s.Move(ctx, l.pointer, target, nil); err == nil {
+				t.Fatal("the move succeeded over a file that was not its own")
+			}
+
+			if data, err := os.ReadFile(theirs); err != nil || string(data) != "not ours" {
+				t.Fatalf("the other file = %q, %v", data, err)
+			}
+			if entries, _ := os.ReadDir(target); len(entries) != 1 {
+				t.Fatalf("the target holds more than the other file: %v", entries)
+			}
+			if left, _ := filepath.Glob(filepath.Join(l.root, "Chosen.moving-*")); len(left) != 0 {
+				t.Fatalf("the move left its staging folder behind: %v", left)
+			}
+			if p, ok, err := l.pointer.Read(); err != nil || !ok || !samePath(p.HomePath, s.Home()) {
+				t.Fatalf("the pointer moved: %+v %v %v", p, ok, err)
+			}
+			// The original is still the store in use and still accepts writes.
+			addText(t, s, m.ID, "b.txt", "two")
+		})
+	}
+}

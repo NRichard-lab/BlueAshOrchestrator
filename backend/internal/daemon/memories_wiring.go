@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
@@ -40,10 +41,13 @@ func startMemories(ctx context.Context, cfg config.Config, sessions sessionFolde
 		RuntimeRoot: runtimeRoot,
 		Logger:      log,
 		OnReady: func(ctx context.Context, store *memories.Store) {
+			// First: a move that switched the pointer and then lost the process left
+			// sessions pointing into the folder that was moved away from.
+			repairSessionFolders(ctx, store, sessions, log)
 			moveSessionFilesIntoStore(ctx, store, sessions, cfg.DataDir, log)
 		},
-		OnMoved: func(ctx context.Context, oldHome, newHome string) {
-			rebindSessionFolders(ctx, sessions, oldHome, newHome, log)
+		OnMoved: func(ctx context.Context, store *memories.Store) {
+			repairSessionFolders(ctx, store, sessions, log)
 		},
 		SessionExists: func(ctx context.Context, id domain.SessionID) bool {
 			_, ok, err := sessions.GetSession(ctx, id)
@@ -72,35 +76,62 @@ type sessionFolderStore interface {
 	UpdateSessionArtifactOutput(ctx context.Context, id domain.SessionID, artifactDir string, outputType domain.SessionOutputType) (bool, error)
 }
 
-// rebindSessionFolders points every session whose folder was inside the store's
-// old home at the same place inside its new home. A session records its folder
-// as a full path; without this, serving and tracking a session's files would go
-// on looking in the folder the user just moved away from.
-func rebindSessionFolders(ctx context.Context, sessions sessionFolderStore, oldHome, newHome string, log *slog.Logger) {
+// repairSessionFolders points every session whose recorded folder is its
+// folder in another copy of this store at its folder in the store in use.
+//
+// A session records its folder as a full path. Moving the store leaves the old
+// folder in place, complete, with the same store id, so a recorded path into it
+// still looks valid while the files there are no longer the ones in use. The
+// repair runs after a move and at every start with a ready store: a process
+// that ended between the pointer switch and the rebind is put right the next
+// time it starts. A folder that belongs to a different store, or that is not a
+// store's session folder at all, is not this function's to change.
+func repairSessionFolders(ctx context.Context, store *memories.Store, sessions sessionFolderStore, log *slog.Logger) {
 	all, err := sessions.ListAllSessions(ctx)
 	if err != nil {
-		log.Warn("memories: sessions not pointed at the moved store", "err", err)
+		log.Warn("memories: session folders not checked against the store in use", "err", err)
 		return
 	}
-	moved := 0
+	repaired := 0
 	for _, rec := range all {
 		dir := rec.Metadata.ArtifactDir
-		if dir == "" {
+		want := store.SessionDir(string(rec.ID))
+		if dir == "" || sameFolder(dir, want) {
 			continue
 		}
-		rel, err := filepath.Rel(oldHome, dir)
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-			continue // not in the store that moved
-		}
-		if _, err := sessions.UpdateSessionArtifactOutput(ctx, rec.ID, filepath.Join(newHome, rel), rec.OutputType); err != nil {
-			log.Warn("memories: session not pointed at the moved store", "session", rec.ID, "err", err)
+		// The shape of a store's session folder: <home>/<the same tail>.
+		tail, err := filepath.Rel(store.Home(), want)
+		if err != nil {
 			continue
 		}
-		moved++
+		clean := filepath.Clean(dir)
+		if len(clean) <= len(tail)+1 || !sameFolder(clean[len(clean)-len(tail):], tail) || !os.IsPathSeparator(clean[len(clean)-len(tail)-1]) {
+			continue
+		}
+		otherHome := clean[:len(clean)-len(tail)-1]
+		// Another store's folder stays that store's. One whose marker is gone, or
+		// that is gone altogether, can only have been this store's earlier home.
+		if marker, err := memories.ReadMarker(otherHome); err == nil && marker.StoreID != store.ID() {
+			continue
+		}
+		if _, err := sessions.UpdateSessionArtifactOutput(ctx, rec.ID, want, rec.OutputType); err != nil {
+			log.Warn("memories: session not pointed at the store in use", "session", rec.ID, "err", err)
+			continue
+		}
+		repaired++
 	}
-	if moved > 0 {
-		log.Info("memories: sessions pointed at the moved store", "sessions", moved, "from", oldHome, "to", newHome)
+	if repaired > 0 {
+		log.Info("memories: sessions pointed at the store in use", "sessions", repaired, "home", store.Home())
 	}
+}
+
+// sameFolder compares two paths the way the file system does here.
+func sameFolder(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 // moveSessionFilesIntoStore brings the files of sessions from before session

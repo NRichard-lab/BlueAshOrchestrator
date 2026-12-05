@@ -528,32 +528,34 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 		return Status{}, err
 	}
 	defer s.mu.Unlock()
-	// The target is empty or new, so everything in it after this point was put
-	// there by this move. If the move fails, it is taken away again: the original
-	// is untouched, and a second attempt is not refused for finding leftovers.
-	_, statErr := os.Stat(target)
-	existed, moved := statErr == nil, false
+
+	// The copy is built in a folder this move creates beside the target, and
+	// only that folder is ever removed on failure. The target itself is not
+	// written until the copy is complete and verified, so whatever another
+	// program or the user puts there in the meantime is never this move's to
+	// delete.
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return Status{}, err
+	}
+	staging, err := os.MkdirTemp(filepath.Dir(target), filepath.Base(target)+".moving-*")
+	if err != nil {
+		return Status{}, err
+	}
+	moved := false
 	defer func() {
-		if moved {
-			return
-		}
-		if !existed {
-			_ = os.RemoveAll(target)
-			return
-		}
-		if entries, err := os.ReadDir(target); err == nil {
-			for _, entry := range entries {
-				_ = os.RemoveAll(filepath.Join(target, entry.Name()))
-			}
+		if !moved {
+			_ = os.RemoveAll(staging)
 		}
 	}()
+	beforeMoveCopy()
+
 	// Fold the write-ahead log into the catalog file so the copy is one consistent file.
 	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
 		return Status{}, fmt.Errorf("prepare catalog for move: %w", err)
 	}
 	type copied struct{ rel, sum string }
 	var files []copied
-	err := filepath.WalkDir(s.home, func(p string, d fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(s.home, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -565,7 +567,7 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 			return err
 		}
 		if rel == "." {
-			return os.MkdirAll(target, 0o700)
+			return nil
 		}
 		top := strings.Split(filepath.ToSlash(rel), "/")[0]
 		// The lock belongs to this process and folder. The engine's database cannot be
@@ -580,12 +582,12 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 			return nil // written last, below
 		}
 		if d.IsDir() {
-			return os.MkdirAll(filepath.Join(target, rel), 0o700)
+			return os.MkdirAll(filepath.Join(staging, rel), 0o700)
 		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		sum, err := copyVerified(p, filepath.Join(target, rel))
+		sum, err := copyVerified(p, filepath.Join(staging, rel))
 		if err != nil {
 			return fmt.Errorf("copy %s: %w", rel, err)
 		}
@@ -596,13 +598,13 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 		return Status{}, fmt.Errorf("move memories: %w (the original at %s is unchanged)", err, s.home)
 	}
 	for _, dir := range []string{engineDir, filepath.Join(versionsDir, incomingDir)} {
-		if err := os.MkdirAll(filepath.Join(target, dir), 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Join(staging, dir), 0o700); err != nil {
 			return Status{}, err
 		}
 	}
 	// Second pass: every copied file, read again from the new place.
 	for _, f := range files {
-		got, err := hashFile(filepath.Join(target, f.rel))
+		got, err := hashFile(filepath.Join(staging, f.rel))
 		if err != nil || got != f.sum {
 			return Status{}, fmt.Errorf("%w: %s did not copy correctly (the original at %s is unchanged)", ErrVerify, f.rel, s.home)
 		}
@@ -611,19 +613,33 @@ func (s *Store) Move(ctx context.Context, pointer PointerStore, newPath string, 
 	if err != nil {
 		return Status{}, err
 	}
-	if err := writeFileAtomic(filepath.Join(target, MarkerName), marker, 0o600); err != nil {
+	if err := writeFileAtomic(filepath.Join(staging, MarkerName), marker, 0o600); err != nil {
 		return Status{}, err
 	}
-	_ = os.WriteFile(filepath.Join(target, readmeName), []byte(readmeText(target)), 0o600)
+	_ = os.WriteFile(filepath.Join(staging, readmeName), []byte(readmeText(target)), 0o600)
+
+	// Put the finished copy in place. An empty folder the user chose is removed
+	// to make room; os.Remove refuses a folder that has anything in it, so a file
+	// that appeared there since the check stops the move instead of being lost.
+	if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Status{}, fmt.Errorf("%s is no longer empty; nothing was moved and the original at %s is unchanged: %w", target, s.home, err)
+	}
+	if err := os.Rename(staging, target); err != nil {
+		return Status{}, fmt.Errorf("put the copy in place at %s: %w (the original at %s is unchanged)", target, err, s.home)
+	}
+	moved = true // from here the copy is the user's folder, never removed by this code
 	if err := pointer.Write(Pointer{HomePath: target, StoreID: s.marker.StoreID}); err != nil {
-		return Status{}, err
+		return Status{}, fmt.Errorf("the copy at %s is complete, but it could not be made the Memories folder: %w (the original at %s is still in use)", target, err, s.home)
 	}
 	// This folder is the old one now. Writers that waited behind the move are
 	// refused instead of committing into it after it was copied.
 	s.closed.Store(true)
-	moved = true
 	return Inspect(pointer), nil
 }
+
+// beforeMoveCopy runs after a move has made its staging folder and before it
+// copies. Tests use it to act while a move is in progress.
+var beforeMoveCopy = func() {}
 
 // copyVerified copies src to dst and returns the hash of the bytes read.
 func copyVerified(src, dst string) (string, error) {

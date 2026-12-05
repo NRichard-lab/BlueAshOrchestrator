@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -178,34 +179,76 @@ func TestEarlierSessionFilesAreMovedOnce(t *testing.T) {
 	}
 }
 
-// A session records its folder as a full path. When the store moves, the
-// sessions whose folder was inside it follow; the others are left alone.
-func TestSessionFoldersFollowAMovedStore(t *testing.T) {
+// A session records its folder as a full path. After the store moves, and at
+// every start, the sessions whose folder is in the old copy of this store
+// follow it; everything else is left alone. Running it at start is what covers
+// a process that ended right after the pointer switched.
+func TestSessionFoldersAreRepairedToTheStoreInUse(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	oldHome, newHome := filepath.Join(root, "First"), filepath.Join(root, "Second")
+	pointer := memories.FilePointer{Path: filepath.Join(root, "pointer.json")}
+	first, err := memories.Create(ctx, pointer, oldHome, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The pointer switches; the process ends before any session was rebound.
+	if _, err := first.Move(ctx, pointer, newHome, nil); err != nil {
+		t.Fatal(err)
+	}
+	_ = first.Close()
+	store, err := memories.Open(ctx, pointer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	// A different store, with its own id, somewhere else.
+	other, err := memories.Create(ctx, memories.FilePointer{Path: filepath.Join(root, "other-pointer.json")}, filepath.Join(root, "Other"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherDir := other.SessionDir("s-other")
+	_ = other.Close()
+
 	elsewhere := filepath.Join(root, "custom", "s-3")
 	sessions := &fakeSessionFolders{sessions: map[domain.SessionID]domain.SessionRecord{
-		"s-1": {ID: "s-1", Metadata: domain.SessionMetadata{ArtifactDir: filepath.Join(oldHome, "library", "sessions", "s-1")}},
-		"s-2": {ID: "s-2", Metadata: domain.SessionMetadata{ArtifactDir: filepath.Join(oldHome, "library", "sessions", "s-2")}},
-		"s-3": {ID: "s-3", Metadata: domain.SessionMetadata{ArtifactDir: elsewhere}},
-		"s-4": {ID: "s-4"},
-		// A sibling whose name only starts like the old home is not inside it.
-		"s-5": {ID: "s-5", Metadata: domain.SessionMetadata{ArtifactDir: oldHome + "-backup"}},
+		"s-1":     {ID: "s-1", Metadata: domain.SessionMetadata{ArtifactDir: filepath.Join(oldHome, "library", "sessions", "s-1")}},
+		"s-2":     {ID: "s-2", Metadata: domain.SessionMetadata{ArtifactDir: store.SessionDir("s-2")}},
+		"s-3":     {ID: "s-3", Metadata: domain.SessionMetadata{ArtifactDir: elsewhere}},
+		"s-4":     {ID: "s-4"},
+		"s-other": {ID: "s-other", Metadata: domain.SessionMetadata{ArtifactDir: otherDir}},
+		// The folder of another session's id is not this session's folder.
+		"s-6": {ID: "s-6", Metadata: domain.SessionMetadata{ArtifactDir: filepath.Join(oldHome, "library", "sessions", "s-1")}},
+		// A store folder that no longer exists can only have been this store's.
+		"s-7": {ID: "s-7", Metadata: domain.SessionMetadata{ArtifactDir: filepath.Join(root, "Gone", "library", "sessions", "s-7")}},
 	}}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	rebindSessionFolders(ctx, sessions, oldHome, newHome, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	repairSessionFolders(ctx, store, sessions, log)
 
 	want := map[domain.SessionID]string{
-		"s-1": filepath.Join(newHome, "library", "sessions", "s-1"),
-		"s-2": filepath.Join(newHome, "library", "sessions", "s-2"),
-		"s-3": elsewhere,
-		"s-4": "",
-		"s-5": oldHome + "-backup",
+		"s-1":     store.SessionDir("s-1"),
+		"s-2":     store.SessionDir("s-2"),
+		"s-3":     elsewhere,
+		"s-4":     "",
+		"s-other": otherDir,
+		"s-6":     filepath.Join(oldHome, "library", "sessions", "s-1"),
+		"s-7":     store.SessionDir("s-7"),
 	}
-	for id, dir := range want {
-		if got := sessions.sessions[id].Metadata.ArtifactDir; got != dir {
-			t.Errorf("%s points at %q, want %q", id, got, dir)
+	check := func(when string) {
+		t.Helper()
+		for id, dir := range want {
+			if got := sessions.sessions[id].Metadata.ArtifactDir; got != dir {
+				t.Errorf("%s: %s points at %q, want %q", when, id, got, dir)
+			}
 		}
 	}
+	check("after the repair")
+	if !strings.HasPrefix(store.SessionDir("s-1"), newHome) {
+		t.Fatalf("the store in use is at %s, want it under %s", store.Home(), newHome)
+	}
+	// Running it again changes nothing.
+	repairSessionFolders(ctx, store, sessions, log)
+	check("after a second repair")
 }
