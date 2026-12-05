@@ -73,7 +73,7 @@ func TestValidateHomeFollowsLinksToReservedPlaces(t *testing.T) {
 }
 
 // Create refuses the same way, and makes nothing behind the link.
-func TestCreateRefusesAHomeLinkedIntoAReservedPlace(t *testing.T) {
+func TestCreateRefusesAHomeBehindALinkToAReservedPlace(t *testing.T) {
 	root := t.TempDir()
 	install := filepath.Join(root, "install")
 	if err := os.MkdirAll(install, 0o700); err != nil {
