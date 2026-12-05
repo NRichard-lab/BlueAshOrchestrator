@@ -494,7 +494,7 @@ describe("editor handoff", () => {
 		expect(input.writePreference).not.toHaveBeenCalled();
 	});
 
-	it("opens the artifact directory in Finder and Terminal without the workspace", async () => {
+	it("opens the memory directory in Finder and Terminal without the workspace", async () => {
 		const input = deps();
 		const handoff = createEditorHandoff(input);
 		await expect(handoff.openArtifacts({ sessionId: "ao-1", targetId: "file-manager" })).resolves.toMatchObject({ kind: "file_manager" });
@@ -505,7 +505,7 @@ describe("editor handoff", () => {
 		expect(input.writePreference).not.toHaveBeenCalled();
 	});
 
-	it("reveals one artifact in Finder and opens Terminal in its folder", async () => {
+	it("reveals one memory in Finder and opens Terminal in its folder", async () => {
 		const input = deps();
 		const handoff = createEditorHandoff(input);
 		await handoff.openArtifacts({ sessionId: "ao-1", targetId: "file-manager", path: "plans/notes.md" });
@@ -515,16 +515,16 @@ describe("editor handoff", () => {
 		expect(input.launch).toHaveBeenCalledWith("/usr/bin/open", ["-a", "Terminal", "/ao/data/artifacts/ao-1/plans"], "/ao/data/artifacts/ao-1/plans");
 	});
 
-	it.each(["../ao-2/secret.md", "/etc/passwd", "plans/../../x.md", ""])("refuses an artifact path outside the artifact directory: %j", async (artifactPath) => {
+	it.each(["../ao-2/secret.md", "/etc/passwd", "plans/../../x.md", ""])("refuses a memory path outside the memory directory: %j", async (artifactPath) => {
 		const input = deps();
 		const handoff = createEditorHandoff(input);
 		await expect(handoff.openArtifacts({ sessionId: "ao-1", targetId: "file-manager", path: artifactPath })).rejects.toThrow(
-			"That artifact is not valid.",
+			"That memory is not valid.",
 		);
 		expect(input.revealPath).not.toHaveBeenCalled();
 	});
 
-	it("opens a browser-renderable artifact in the default browser", async () => {
+	it("opens a browser-renderable memory in the default browser", async () => {
 		const openInBrowser = vi.fn(async () => undefined);
 		const handoff = createEditorHandoff(deps({ openInBrowser }));
 		await handoff.openArtifactInBrowser({ sessionId: "ao-1", path: "plans/report.html" });
@@ -539,8 +539,8 @@ describe("editor handoff", () => {
 	});
 
 	it.each([
-		["../ao-2/page.html", "That artifact is not valid."],
-		["/etc/page.html", "That artifact is not valid."],
+		["../ao-2/page.html", "That memory is not valid."],
+		["/etc/page.html", "That memory is not valid."],
 		["plans/notes.md", "This file does not open in a browser."],
 		["tool.command", "This file does not open in a browser."],
 	])("refuses to open %j in the browser", async (artifactPath, message) => {
@@ -560,18 +560,18 @@ describe("editor handoff", () => {
 		expect(openInBrowser).not.toHaveBeenCalled();
 	});
 
-	it("refuses an artifact whose symlinks resolve outside the artifact directory", async () => {
+	it("refuses a memory whose symlinks resolve outside the memory directory", async () => {
 		const input = deps({
 			realPath: vi.fn(async (candidatePath: string) => candidatePath.replace("/ao/data/artifacts/ao-1/plans", "/elsewhere")),
 		});
 		const handoff = createEditorHandoff(input);
 		await expect(handoff.openArtifacts({ sessionId: "ao-1", targetId: "terminal", path: "plans/notes.md" })).rejects.toThrow(
-			"That artifact is not valid.",
+			"That memory is not valid.",
 		);
 		expect(input.launch).not.toHaveBeenCalled();
 	});
 
-	it("says when the artifact is gone", async () => {
+	it("says when the memory is gone", async () => {
 		const input = deps({
 			realPath: vi.fn(async (candidatePath: string) => {
 				if (candidatePath.endsWith("notes.md")) throw new Error("ENOENT");
@@ -580,11 +580,11 @@ describe("editor handoff", () => {
 		});
 		const handoff = createEditorHandoff(input);
 		await expect(handoff.openArtifacts({ sessionId: "ao-1", targetId: "file-manager", path: "notes.md" })).rejects.toThrow(
-			"That artifact no longer exists.",
+			"That memory no longer exists.",
 		);
 	});
 
-	it("refuses to open artifacts in an editor", async () => {
+	it("refuses to open memories in an editor", async () => {
 		const input = deps();
 		const handoff = createEditorHandoff(input);
 		await expect(handoff.openArtifacts({ sessionId: "ao-1", targetId: "vscode" as never })).rejects.toThrow(

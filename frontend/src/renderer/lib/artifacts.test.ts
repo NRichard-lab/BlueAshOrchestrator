@@ -101,7 +101,7 @@ describe("groupArtifactsByProject", () => {
 		expect(groups).toEqual([]);
 	});
 
-	it("lists an orchestrator's artifacts beside its workers', titled as the orchestrator", () => {
+	it("lists an orchestrator's memories beside its workers', titled as the orchestrator", () => {
 		const groups = groupArtifactsByProject([
 			workspace("ao", "agent-orchestrator", [
 				session("ao-48", [artifact("status-report.md", "2026-10-11T10:00:00Z")], { kind: "orchestrator", title: "ao-48" }),
@@ -134,7 +134,7 @@ describe("groupArtifactsByProject", () => {
 		expect(group.rows[1].bundle).toEqual({ path: "brand.icon", fileCount: 2 });
 	});
 
-	it("hides a replaced orchestrator's artifacts as it does a killed worker's", () => {
+	it("hides a replaced orchestrator's memories as it does a killed worker's", () => {
 		const groups = groupArtifactsByProject([
 			workspace("ao", "agent-orchestrator", [
 				session("ao-40", [artifact("old-report.md", "2026-10-09T10:00:00Z")], { kind: "orchestrator", isTerminated: true }),
@@ -144,7 +144,7 @@ describe("groupArtifactsByProject", () => {
 		expect(groups).toEqual([]);
 	});
 
-	it("includes cloud projects' artifacts", () => {
+	it("includes cloud projects' memories", () => {
 		const [group] = groupArtifactsByProject([
 			workspace("cloud", "cloud-project", [
 				session("c-1", [artifact("cloud.md", "2026-10-09T10:00:00Z")], { cloud: { orgId: "org-1" } }),
@@ -160,7 +160,7 @@ describe("groupArtifactsByProject", () => {
 describe("filterArtifactGroups", () => {
 	const groups = groupArtifactsByProject([
 		workspace("ao", "agent-orchestrator", [
-			session("ao-1", [artifact("artifacts-user-flow.html", "2026-10-11T10:00:00Z", "html")], { title: "Design the Artifacts entry point" }),
+			session("ao-1", [artifact("artifacts-user-flow.html", "2026-10-11T10:00:00Z", "html")], { title: "Design the Memories entry point" }),
 			session("ao-2", [artifact("notes.md", "2026-10-10T10:00:00Z")], { title: "Review pricing" }),
 		]),
 		workspace("px0", "px0", [session("px0-1", [artifact("metrics.html", "2026-10-11T12:00:00Z", "html")])]),
@@ -179,7 +179,7 @@ describe("filterArtifactGroups", () => {
 		expect(filterArtifactGroups(groups, { query: "", projectIds: ["px0"] }).map((group) => group.id)).toEqual(["px0"]);
 	});
 
-	it("keeps only artifacts on this machine or only cloud ones", () => {
+	it("keeps only memories on this machine or only cloud ones", () => {
 		expect(filterArtifactGroups(groups, { query: "", location: "local" }).map((group) => group.id)).toEqual(["px0", "ao"]);
 		expect(names(filterArtifactGroups(groups, { query: "", location: "cloud" }))).toEqual(["report.pdf", "chart.png", "demo.mp4"]);
 	});
@@ -192,7 +192,7 @@ describe("filterArtifactGroups", () => {
 		expect(filterArtifactGroups(groups, { query: "", location: "local", types: ["video"] })).toEqual([]);
 	});
 
-	it("keeps only public artifacts, or only ones not shared", () => {
+	it("keeps only public memories, or only ones not shared", () => {
 		const shared = groups.map((group) => ({ ...group, rows: group.rows.map((row) => row.name === "notes.md" || row.name === "chart.png" ? { ...row, shareUrl: `https://share.test/${row.name}`, shareAccess: "anyone" as const } : row) }));
 		expect(names(filterArtifactGroups(shared, { query: "", sharings: ["public"] }))).toEqual(["notes.md", "chart.png"]);
 		expect(names(filterArtifactGroups(shared, { query: "", sharings: ["private"] }))).toEqual(["metrics.html", "artifacts-user-flow.html"]);
@@ -218,7 +218,7 @@ describe("filterArtifactGroups", () => {
 		expect(names(filterArtifactGroups(groups, { query: "agent-orch", types: ["document"] }))).toEqual(["artifacts-user-flow.html", "notes.md"]);
 	});
 
-	it("keeps cloud artifacts, whose publishing is unknown, out of both Public and Not shared", () => {
+	it("keeps cloud memories, whose publishing is unknown, out of both Public and Not shared", () => {
 		// The cloud file list carries no public link, so chart.png may well be published.
 		expect(names(filterArtifactGroups(groups, { query: "", sharings: ["private"] }))).toEqual(["metrics.html", "artifacts-user-flow.html", "notes.md"]);
 		expect(names(filterArtifactGroups(groups, { query: "", sharings: ["public", "private"] }))).toEqual(["metrics.html", "artifacts-user-flow.html", "notes.md"]);

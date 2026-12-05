@@ -41,15 +41,15 @@ async function requestCloudArtifact(session: Pick<Session, "fetch">, url: string
 	try {
 		parsed = new URL(url);
 	} catch {
-		throw new Error("Invalid artifact URL");
+		throw new Error("Invalid memory URL");
 	}
 	if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.pathname.includes(ARTIFACT_FILES_ROUTE)) {
-		throw new Error("Not a cloud artifact URL");
+		throw new Error("Not a cloud memory URL");
 	}
 	const response = await session.fetch(parsed.toString());
-	if (!response.ok) throw new Error(`Artifact request failed (${response.status})`);
+	if (!response.ok) throw new Error(`Memory request failed (${response.status})`);
 	const declared = Number(response.headers.get("content-length"));
-	if (Number.isFinite(declared) && declared > MAX_CLOUD_ARTIFACT_BYTES) throw new Error("Artifact is too large");
+	if (Number.isFinite(declared) && declared > MAX_CLOUD_ARTIFACT_BYTES) throw new Error("Memory is too large");
 	return response;
 }
 
@@ -57,7 +57,7 @@ async function requestCloudArtifact(session: Pick<Session, "fetch">, url: string
 export async function fetchCloudArtifact(session: Pick<Session, "fetch">, url: string): Promise<Uint8Array> {
 	const response = await requestCloudArtifact(session, url);
 	const bytes = new Uint8Array(await response.arrayBuffer());
-	if (bytes.byteLength > MAX_CLOUD_ARTIFACT_BYTES) throw new Error("Artifact is too large");
+	if (bytes.byteLength > MAX_CLOUD_ARTIFACT_BYTES) throw new Error("Memory is too large");
 	return bytes;
 }
 
@@ -73,7 +73,7 @@ export async function downloadCloudArtifact(session: Pick<Session, "fetch">, url
 	const limit = new Transform({
 		transform(chunk: Buffer, _encoding, done) {
 			received += chunk.byteLength;
-			if (received > MAX_CLOUD_ARTIFACT_BYTES) done(new Error("Artifact is too large"));
+			if (received > MAX_CLOUD_ARTIFACT_BYTES) done(new Error("Memory is too large"));
 			else done(null, chunk);
 		},
 	});
@@ -159,7 +159,7 @@ export async function copyCloudArtifactsToFolder(
 	const revealed = input.reveal === undefined ? undefined : path.resolve(root, String(input.reveal));
 	const files = input.files.map((file) => {
 		const target = path.resolve(root, String(file.path));
-		if (!target.startsWith(root + path.sep)) throw new Error("Invalid artifact path");
+		if (!target.startsWith(root + path.sep)) throw new Error("Invalid memory path");
 		// For a browser only the page must arrive; its other files are best effort.
 		return { path: String(file.path), relative: path.relative(root, target), url: String(file.url), required: !browser || target === revealed };
 	});
@@ -238,7 +238,7 @@ export function registerCloudArtifactIpc(deps: {
 		const target = await copyCloudArtifactsToFolder(event.sender.session, { ...input, browser });
 		const isFile = input.reveal !== undefined && target !== cloudArtifactsFolder(input.sessionId, process.env, browser);
 		if (browser) {
-			if (!isFile) throw new Error("That artifact is not valid.");
+			if (!isFile) throw new Error("That memory is not valid.");
 			await deps.openInBrowser?.(target);
 			return;
 		}

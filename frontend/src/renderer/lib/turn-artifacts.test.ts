@@ -18,7 +18,7 @@ function artifact(path: string, overrides: Partial<SessionArtifact> = {}): Sessi
 }
 
 describe("artifactRelativePath", () => {
-	it("finds the path inside this session's artifact directory", () => {
+	it("finds the path inside this session's memory directory", () => {
 		expect(artifactRelativePath(`${ROOT}/report.md`, SESSION)).toBe("report.md");
 		expect(artifactRelativePath(`~/.ao/data/artifacts/${SESSION}/a/b.png`, SESSION)).toBe("a/b.png");
 		expect(artifactRelativePath(`C:\\Users\\me\\.ao\\data\\artifacts\\${SESSION}\\x.html`, SESSION)).toBe("x.html");
@@ -59,7 +59,7 @@ describe("splitTurnArtifacts", () => {
 		expect(split.files.map((file) => file.path)).toEqual([`${ROOT}/clock.html`, "src/app.ts"]);
 	});
 
-	it("keeps a deleted artifact as a changed file", () => {
+	it("keeps a deleted memory as a changed file", () => {
 		const split = splitTurnArtifacts(
 			{ files: [{ path: `${ROOT}/report.md`, additions: 0, deletions: 5, status: "deleted" }] },
 			SESSION,
@@ -80,7 +80,7 @@ describe("splitTurnArtifacts", () => {
 		expect(split.files).toEqual([]);
 	});
 
-	it("finds an artifact under the path it had before a rename", () => {
+	it("finds a memory under the path it had before a rename", () => {
 		const split = splitTurnArtifacts(
 			{ files: [{ path: `${ROOT}/draft.md`, additions: 1, deletions: 0, status: "added" }] },
 			SESSION,
@@ -106,7 +106,7 @@ describe("splitTurnArtifacts", () => {
 		expect(created.artifacts[0]?.status).toBe("added");
 	});
 
-	it("shows artifacts the daemon saw without any provider diff", () => {
+	it("shows memories the daemon saw without any provider diff", () => {
 		const split = splitTurnArtifacts(undefined, SESSION, [artifact("chart.svg"), artifact("notes.md")], undefined, [
 			{ path: "chart.svg", status: "added" },
 			{ path: "notes.md", status: "modified" },
@@ -132,7 +132,7 @@ describe("splitTurnArtifacts", () => {
 		expect(split.files).toEqual([]);
 	});
 
-	it("leaves the diff untouched without a session or artifacts", () => {
+	it("leaves the diff untouched without a session or memories", () => {
 		expect(splitTurnArtifacts(diff, undefined, [artifact("report.md")]).files).toBe(diff.files);
 		expect(splitTurnArtifacts(diff, SESSION, []).files).toBe(diff.files);
 	});

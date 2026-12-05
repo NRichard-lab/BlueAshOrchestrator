@@ -14,11 +14,11 @@ describe("fetchCloudArtifact", () => {
 		expect(source.fetch).toHaveBeenCalledWith(FILE_URL);
 	});
 
-	it("reads only the control plane's artifact file route", async () => {
+	it("reads only the control plane's memory file route", async () => {
 		const ok = session(new Response("x"));
-		await expect(fetchCloudArtifact(ok, "not a url")).rejects.toThrow("Invalid artifact URL");
-		await expect(fetchCloudArtifact(ok, "file:///api/cloud/v1/artifact-files/t/a")).rejects.toThrow("Not a cloud artifact URL");
-		await expect(fetchCloudArtifact(ok, "https://cp.test/api/cloud/v1/orgs/o/sessions")).rejects.toThrow("Not a cloud artifact URL");
+		await expect(fetchCloudArtifact(ok, "not a url")).rejects.toThrow("Invalid memory URL");
+		await expect(fetchCloudArtifact(ok, "file:///api/cloud/v1/artifact-files/t/a")).rejects.toThrow("Not a cloud memory URL");
+		await expect(fetchCloudArtifact(ok, "https://cp.test/api/cloud/v1/orgs/o/sessions")).rejects.toThrow("Not a cloud memory URL");
 		expect(ok.fetch).not.toHaveBeenCalled();
 	});
 
@@ -125,7 +125,7 @@ describe("copyCloudArtifactsToFolder", () => {
 	it("refuses a path outside the folder and an invalid session", async () => {
 		const { copyCloudArtifactsToFolder } = await import("./cloud-artifact-ipc");
 		const source = { fetch: vi.fn(async () => new Response("x")) };
-		await expect(copyCloudArtifactsToFolder(source, { sessionId: SESSION, files: [{ path: "../escape", url: FILE_URL }] }, { AO_DATA_DIR: "/tmp/ao-x" })).rejects.toThrow("Invalid artifact path");
+		await expect(copyCloudArtifactsToFolder(source, { sessionId: SESSION, files: [{ path: "../escape", url: FILE_URL }] }, { AO_DATA_DIR: "/tmp/ao-x" })).rejects.toThrow("Invalid memory path");
 		await expect(copyCloudArtifactsToFolder(source, { sessionId: "../x", files: [] })).rejects.toThrow("Invalid session");
 		expect(source.fetch).not.toHaveBeenCalled();
 	});

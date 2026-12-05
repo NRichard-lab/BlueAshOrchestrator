@@ -2103,7 +2103,7 @@ describe("SessionsBoard", () => {
 	});
 });
 
-describe("SessionsBoard artifacts", () => {
+describe("SessionsBoard memories", () => {
 	beforeEach(() => {
 		useUiStore.setState({ inspectorSessions: {}, workspaceFileOpenRequest: null });
 	});
@@ -2116,7 +2116,7 @@ describe("SessionsBoard artifacts", () => {
 		updatedAt,
 	});
 
-	it("shows only the latest artifacts and opens the session with the clicked one", async () => {
+	it("shows only the latest memories and opens the session with the clicked one", async () => {
 		workspaceQueryMock.mockReturnValue({
 			data: [
 				workspaceWithSessions([
@@ -2140,11 +2140,11 @@ describe("SessionsBoard artifacts", () => {
 		renderBoard("p1");
 
 		const list = await screen.findByTestId("board-session-artifacts");
-		const links = within(list).getAllByRole("button", { name: /^Open artifact / });
+		const links = within(list).getAllByRole("button", { name: /^Open memory / });
 		expect(links.map((link) => link.textContent)).toEqual(["newest.html", "middle.md"]);
 		expect(list).toHaveTextContent("+2 more");
 
-		await userEvent.click(screen.getByRole("button", { name: "Open artifact middle.md" }));
+		await userEvent.click(screen.getByRole("button", { name: "Open memory middle.md" }));
 
 		expect(useUiStore.getState().workspaceFileOpenRequest).toMatchObject({
 			sessionId: "s-art",
@@ -2158,7 +2158,7 @@ describe("SessionsBoard artifacts", () => {
 		});
 	});
 
-	it.each([3, 10, 12])("expands and collapses %i artifacts in place, capped at ten", async (count) => {
+	it.each([3, 10, 12])("expands and collapses %i memories in place, capped at ten", async (count) => {
 		workspaceQueryMock.mockReturnValue({
 			data: [workspaceWithSessions([boardSession({
 				id: "s-art",
@@ -2181,7 +2181,7 @@ describe("SessionsBoard artifacts", () => {
 
 		expect(more).toHaveAttribute("aria-expanded", "true");
 		expect(document.getElementById(more.getAttribute("aria-controls")!)).toBeInTheDocument();
-		expect(within(list).getAllByRole("button", { name: /^Open artifact / })).toHaveLength(Math.min(count, 10));
+		expect(within(list).getAllByRole("button", { name: /^Open memory / })).toHaveLength(Math.min(count, 10));
 		expect(navigateMock).not.toHaveBeenCalled();
 		expect(useUiStore.getState().workspaceFileOpenRequest).toBeNull();
 
@@ -2199,11 +2199,11 @@ describe("SessionsBoard artifacts", () => {
 		}
 
 		await userEvent.click(within(list).getByRole("button", { name: "Show less" }));
-		expect(within(list).getAllByRole("button", { name: /^Open artifact / })).toHaveLength(2);
+		expect(within(list).getAllByRole("button", { name: /^Open memory / })).toHaveLength(2);
 		expect(more).toHaveAttribute("aria-expanded", "false");
 	});
 
-	it.each([1, 2])("shows %i artifacts without expansion controls", async (count) => {
+	it.each([1, 2])("shows %i memories without expansion controls", async (count) => {
 		workspaceQueryMock.mockReturnValue({
 			data: [workspaceWithSessions([boardSession({
 				id: "s-art", title: "Write the report", status: "working", outputType: "artifact",
@@ -2229,7 +2229,7 @@ describe("SessionsBoard artifacts", () => {
 		});
 		renderBoard("p1");
 		await userEvent.click(await screen.findByRole("button", { name: "+1 more" }));
-		const row = screen.getByRole("button", { name: "Open artifact c.md" });
+		const row = screen.getByRole("button", { name: "Open memory c.md" });
 		fireEvent.pointerOver(row, { pointerType: "mouse", clientX: 0, clientY: 0 });
 		fireEvent.pointerMove(row, { pointerType: "mouse", clientX: 0, clientY: 0 });
 		await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
@@ -2249,7 +2249,7 @@ describe("SessionsBoard artifacts", () => {
 		expect(navigateMock).not.toHaveBeenCalled();
 	});
 
-	it("orders artifacts with equal or unparseable timestamps by path", () => {
+	it("orders memories with equal or unparseable timestamps by path", () => {
 		const latest = latestSessionArtifacts(
 			[
 				artifact("b.md", "2026-01-01T00:00:00Z"),
@@ -2261,7 +2261,7 @@ describe("SessionsBoard artifacts", () => {
 		expect(latest.map((file) => file.name)).toEqual(["a.md", "b.md", "bad.md"]);
 	});
 
-	it("shows no artifacts for sessions whose output is not artifacts", async () => {
+	it("shows no memories for sessions whose output is not memories", async () => {
 		workspaceQueryMock.mockReturnValue({
 			data: [
 				workspaceWithSessions([

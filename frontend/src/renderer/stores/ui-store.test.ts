@@ -395,7 +395,7 @@ describe("workspace file open requests", () => {
 		expect(second?.nonce).toBe((first?.nonce ?? 0) + 1);
 	});
 
-	it("stores the artifact source only when one is given", () => {
+	it("stores the memory source only when one is given", () => {
 		useUiStore.getState().requestWorkspaceFileOpen("session-1", "out/report.md", "host-a", "artifact");
 		expect(useUiStore.getState().workspaceFileOpenRequest).toMatchObject({
 			sessionId: "session-1",

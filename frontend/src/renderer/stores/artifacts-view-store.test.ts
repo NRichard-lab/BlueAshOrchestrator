@@ -17,7 +17,7 @@ it("unpins idempotently after a pin changes during deletion", () => {
 	expect(JSON.parse(window.localStorage.getItem("ao.artifacts.view") ?? "{}").pinnedArtifactIds).toEqual([]);
 });
 
-it("removes only the deleted artifact's pin and preserves view preferences", () => {
+it("removes only the deleted memory's pin and preserves view preferences", () => {
 	const deleted = artifactKey({ sessionId: "ao-1", path: "report.md" });
 	const kept = artifactKey({ sessionId: "ao-2", path: "report.md" });
 	const store = useArtifactsViewStore.getState();

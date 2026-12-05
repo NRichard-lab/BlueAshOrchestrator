@@ -1605,7 +1605,7 @@ function resolveSessionWorkspaceForDesktop(sessionId: string): Promise<string> {
 // The daemon owns each session's artifact directory, which can live outside
 // this app's data dir when the daemon runs with its own AO_DATA_DIR.
 function resolveSessionArtifactDirForDesktop(sessionId: string): Promise<string> {
-	return fetchDesktopSessionPath(sessionId, "artifacts", "artifactDir", "This session has no artifacts folder yet.");
+	return fetchDesktopSessionPath(sessionId, "artifacts", "artifactDir", "This session has no memory folder yet.");
 }
 
 // A file's own OS handler may not be a browser (a PNG opens in Preview), so on
@@ -4039,7 +4039,7 @@ registerCloudArtifactIpc({
 	},
 });
 // Copies made for "Show in" pile up under ~/.ao/cloud-artifacts; drop stale ones.
-void pruneCloudArtifactFolders().catch((error) => console.warn("AO: unable to prune old cloud artifact copies", error));
+void pruneCloudArtifactFolders().catch((error) => console.warn("AO: unable to prune old cloud memory copies", error));
 
 // Share links: publishing reads the file and holds the token here, in the main
 // process; the renderer asks for it when the person presses Publish.
@@ -4412,7 +4412,7 @@ let notifiedCloudUserId: string | undefined;
 function bindArtifactSnapshotsToCloudAccount(userId: string | null): void {
 	artifactSnapshotStore.bindCloudAccount(userId).catch((error) => {
 		// The old files stay on record as another account's, so the next sign-in, or the next launch, tries again.
-		console.warn("AO: could not delete the cached Cloud artifact previews", error);
+		console.warn("AO: could not delete the cached Cloud memory previews", error);
 	});
 }
 
@@ -4447,7 +4447,7 @@ function notifyRenderersOfCloudSession(
 installCloudIPC(cloudDataDir, notifyRenderersOfCloudSession, async () => {
 	// Cloud artifact previews cached on disk go with the account, before the app can quit.
 	await artifactSnapshotStore.clearCloud().catch((error) => {
-		console.warn("AO: could not delete the cached Cloud artifact previews", error);
+		console.warn("AO: could not delete the cached Cloud memory previews", error);
 	});
 	await telemetryIdentity.signOut();
 });

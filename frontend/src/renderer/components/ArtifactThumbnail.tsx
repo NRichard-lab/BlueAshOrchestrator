@@ -69,7 +69,7 @@ export function ArtifactThumbnail({ row, previewLive = true, pageHeight = PAGE_H
 			await response.body?.cancel();
 			if (response.ok) return true;
 			if (response.status === 404 || response.status === 410) return false;
-			throw new Error(`artifact page check failed: ${response.status}`);
+			throw new Error(`memory page check failed: ${response.status}`);
 		},
 		enabled: !cloud && visible && Boolean(page) && Boolean(contentUrl),
 		staleTime: Infinity,

@@ -44,7 +44,7 @@ afterEach(async () => {
 });
 
 describe("resolveShareFile", () => {
-	it("resolves a file inside the session's artifacts folder", async () => {
+	it("resolves a file inside the session's memory folder", async () => {
 		const file = await resolveShareFile(dataDir, "sess-1", "docs/report.html");
 		expect(file).toMatchObject({ name: "report.html", relativePath: "docs/report.html", size: 15 });
 		expect(file.realPath).toBe(await fs.realpath(path.join(artifacts, "docs", "report.html")));

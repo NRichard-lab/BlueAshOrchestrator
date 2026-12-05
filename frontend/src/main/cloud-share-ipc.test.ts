@@ -228,7 +228,7 @@ describe("cloudShare IPC", () => {
 		await expect(invoke("cloudShare:inspect", file)).resolves.toMatchObject({ shareId: SHARE_ID, publishedFingerprint: changed.fingerprint, fingerprint: changed.fingerprint });
 	});
 
-	it("follows a renamed file to the link it was published to, by its artifact ID", async () => {
+	it("follows a renamed file to the link it was published to, by its memory ID", async () => {
 		const { invoke, publish, file, bodies } = setup();
 		const artifact = { ...file, artifactId: "art-1" };
 		const before = await invoke("cloudShare:inspect", artifact) as { fingerprint: string };
@@ -244,7 +244,7 @@ describe("cloudShare IPC", () => {
 		expect(bodies.get("/api/cloud/v1/me/artifact-shares/uploads")).toMatchObject({ name: "summary.html", shareId: SHARE_ID });
 	});
 
-	it("moves a record kept by path to the file's artifact ID", async () => {
+	it("moves a record kept by path to the file's memory ID", async () => {
 		const recordsFile = path.join(dataDir, "share-links.json");
 		await fs.writeFile(recordsFile, JSON.stringify({ [shareRecordKey("https://cp.test", "sess-1", "docs/report.html")]: SHARE_ID }));
 		const { invoke, file } = setup();
@@ -287,7 +287,7 @@ describe("cloudShare IPC", () => {
 		expect(signedOut.requests).toEqual([]);
 	});
 
-	it("refuses malformed requests and files outside the artifacts folder", async () => {
+	it("refuses malformed requests and files outside the memory folder", async () => {
 		const { invoke, file } = setup();
 		// A file outside the artifacts folder is a refusal the popover shows.
 		await expect(invoke("cloudShare:publish", { ...file, path: "../../etc/passwd" })).resolves.toMatchObject({ status: "error" });
@@ -347,7 +347,7 @@ describe("cloudShare IPC", () => {
 		await expect(signedOut.invoke("cloudShare:publish", signedOut.cloudFile)).resolves.toEqual({ status: "signed_out" });
 
 		const malformed = setup();
-		await expect(malformed.invoke("cloudShare:publish", { ...malformed.cloudFile, orgId: "../x", fingerprint: CLOUD_SHA256 })).resolves.toEqual({ status: "error", message: "Not a cloud session's artifact." });
+		await expect(malformed.invoke("cloudShare:publish", { ...malformed.cloudFile, orgId: "../x", fingerprint: CLOUD_SHA256 })).resolves.toEqual({ status: "error", message: "Not a cloud session's memory." });
 		await expect(malformed.invoke("cloudShare:publish", { ...malformed.cloudFile, orgId: undefined })).rejects.toThrow("Not a file to share");
 		await expect(malformed.invoke("cloudShare:inspect", { ...malformed.cloudFile, path: "missing.md" })).rejects.toThrow("no longer available");
 	});
@@ -406,7 +406,7 @@ describe("cloudShare IPC", () => {
 		await expect(plain.invoke("cloudShare:publish", { ...plain.file, emails: "dev@acme.co" })).rejects.toThrow("Not a list of emails");
 	});
 
-	it("records a live link's new access, so the daemon marks its artifact at once", async () => {
+	it("records a live link's new access, so the daemon marks its memory at once", async () => {
 		const key = shareRecordKey("https://cp.test", "sess-1", "docs/report.html");
 		await fs.writeFile(path.join(dataDir, "share-links.json"), JSON.stringify({ [key]: { shareId: SHARE_ID, url: "https://share.test/abc", access: "restricted" } }));
 		const { invoke } = setup();

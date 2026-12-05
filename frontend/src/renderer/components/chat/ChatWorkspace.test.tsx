@@ -3497,13 +3497,13 @@ describe("ChatWorkspace timeline", () => {
 		expect(screen.queryByRole("heading", { name: "What went wrong?" })).not.toBeInTheDocument();
 	});
 
-	it("offers sample artifact requests in an empty artifact session, fills the composer with one, and hides them", async () => {
+	it("offers sample memory requests in an empty memory session, fills the composer with one, and hides them", async () => {
 		const user = userEvent.setup();
 		render(<ChatWorkspace snapshot={chatFixtureEmpty} session={{ ...chatSession, workspaceId: STANDALONE_WORKSPACE_ID, requestedOutput: "artifact" }} />);
 
 		expect(screen.getByRole("heading", { name: "What do you want to create?" })).toBeInTheDocument();
 		expect(screen.getByText("Describe the page or document you want")).toBeInTheDocument();
-		const prompts = within(screen.getByRole("list", { name: "Sample artifact requests" })).getAllByRole("button");
+		const prompts = within(screen.getByRole("list", { name: "Sample memory requests" })).getAllByRole("button");
 		expect(prompts.map((prompt) => prompt.textContent)).toEqual([
 			"Write a plan",
 			"Compare options",
@@ -3514,7 +3514,7 @@ describe("ChatWorkspace timeline", () => {
 		await user.click(prompts[1]);
 		await waitFor(() => expect(screen.getByLabelText("Message the agent")).toHaveTextContent("Build an HTML page comparing three options side by side"));
 		expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
-		await waitFor(() => expect(screen.queryByRole("list", { name: "Sample artifact requests" })).not.toBeInTheDocument());
+		await waitFor(() => expect(screen.queryByRole("list", { name: "Sample memory requests" })).not.toBeInTheDocument());
 	});
 
 	it("offers ordinary sample requests in an empty non-artifact chat and fills the composer with one", async () => {
@@ -3522,7 +3522,7 @@ describe("ChatWorkspace timeline", () => {
 		render(<ChatWorkspace snapshot={chatFixtureEmpty} session={chatSession} />);
 
 		expect(screen.getByRole("heading", { name: "What do you want to work on?" })).toBeInTheDocument();
-		expect(screen.queryByRole("list", { name: "Sample artifact requests" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("list", { name: "Sample memory requests" })).not.toBeInTheDocument();
 		const prompts = within(screen.getByRole("list", { name: "Sample requests" })).getAllByRole("button");
 		expect(prompts.map((prompt) => prompt.textContent)).toEqual([
 			"Review my changes",
@@ -3549,11 +3549,11 @@ describe("ChatWorkspace timeline", () => {
 		expect(screen.queryByRole("list", { name: "Sample requests" })).not.toBeInTheDocument();
 	});
 
-	it("offers sample artifact requests to artifact sessions outside Scratchpad too", () => {
+	it("offers sample memory requests to memory sessions outside Scratchpad too", () => {
 		render(<ChatWorkspace snapshot={chatFixtureEmpty} session={{ ...chatSession, requestedOutput: "artifact" }} />);
 
 		expect(screen.getByRole("heading", { name: "What do you want to create?" })).toBeInTheDocument();
-		expect(screen.getByRole("list", { name: "Sample artifact requests" })).toBeInTheDocument();
+		expect(screen.getByRole("list", { name: "Sample memory requests" })).toBeInTheDocument();
 	});
 
 	it("drops the sample requests once the conversation has messages", () => {

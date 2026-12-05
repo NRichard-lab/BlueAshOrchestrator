@@ -178,7 +178,7 @@ export const aoBridge: AoBridge =
 		cloudArtifact: {
 			fetch: async (url: string) => {
 				const response = await fetch(url);
-				if (!response.ok) throw new Error(`Artifact request failed (${response.status})`);
+				if (!response.ok) throw new Error(`Memory request failed (${response.status})`);
 				return new Uint8Array(await response.arrayBuffer());
 			},
 			openFolder: async () => {
@@ -224,10 +224,10 @@ export const aoBridge: AoBridge =
 				throw new Error("Desktop app is required to open a workspace.");
 			},
 			openArtifacts: async () => {
-				throw new Error("Desktop app is required to open artifacts.");
+				throw new Error("Desktop app is required to open memories.");
 			},
 			openArtifactInBrowser: async () => {
-				throw new Error("Desktop app is required to open artifacts.");
+				throw new Error("Desktop app is required to open memories.");
 			},
 			copyWorkspacePath: async () => {
 				throw new Error("Desktop app is required to copy a workspace path.");

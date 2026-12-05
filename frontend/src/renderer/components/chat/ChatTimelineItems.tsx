@@ -4076,9 +4076,9 @@ export function TurnArtifacts({
 	onOpenArtifact?: (target: { path: string }) => void;
 }) {
 	return (
-		<section aria-label={artifacts.length === 1 ? "Artifact" : `${artifacts.length} Artifacts`} className="flex min-w-0 flex-col gap-2">
+		<section aria-label={artifacts.length === 1 ? "Memory" : `${artifacts.length} Memories`} className="flex min-w-0 flex-col gap-2">
 			<span className="text-xs text-muted-foreground">
-				{artifacts.length === 1 ? "1 Artifact" : `${artifacts.length} Artifacts`}
+				{artifacts.length === 1 ? "1 Memory" : `${artifacts.length} Memories`}
 			</span>
 			<ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2.5">
 				{artifacts.map(({ artifact, status }) => {

@@ -171,7 +171,7 @@ describe("observeLinkForPreload", () => {
 		expect(getMock).toHaveBeenCalledTimes(1);
 	});
 
-	describe("artifact links", () => {
+	describe("memory links", () => {
 		const artifactFile = (path: string, overrides: Record<string, unknown> = {}) => ({
 			kind: "file", name: path, path, rawUrl: `http://127.0.0.1/raw/${path}`, size: 10, updatedAt: "2026-11-09T00:00:00Z", ...overrides,
 		});
@@ -187,7 +187,7 @@ describe("observeLinkForPreload", () => {
 			return link;
 		}
 
-		it("loads a text artifact into the query the card reads", async () => {
+		it("loads a text memory into the query the card reads", async () => {
 			vi.useFakeTimers();
 			seedWorkspace([artifactFile("notes.md")]);
 			readArtifact.mockResolvedValue({ content: "# Notes", binary: false });
@@ -201,7 +201,7 @@ describe("observeLinkForPreload", () => {
 			["an inline page", [artifactFile("page.html", { kind: "html", inlineUrl: "http://ao-inline-artifact.session.localhost/page.html" })], {}, "page.html"],
 			["a remote session", [artifactFile("remote.md")], { hostId: "other-host" }, "remote.md"],
 			["a cloud session", [artifactFile("cloud.md")], { cloud: { id: "c" } }, "cloud.md"],
-			["an artifact with no raw URL", [artifactFile("bare.md", { rawUrl: undefined })], {}, "bare.md"],
+			["a memory with no raw URL", [artifactFile("bare.md", { rawUrl: undefined })], {}, "bare.md"],
 		])("does not read %s", async (_label, files, session, path) => {
 			vi.useFakeTimers();
 			seedWorkspace(files, session);
@@ -209,7 +209,7 @@ describe("observeLinkForPreload", () => {
 			expect(readArtifact).not.toHaveBeenCalled();
 		});
 
-		it("tries again once an artifact reaches the workspace list", async () => {
+		it("tries again once a memory reaches the workspace list", async () => {
 			vi.useFakeTimers();
 			seedWorkspace([]);
 			const { element } = await settleVisibleLink(artifactLink("late.md"));
@@ -257,7 +257,7 @@ describe("AppLink preloading", () => {
 		expect(observed.has(link)).toBe(false);
 	});
 
-	it("watches an artifact link only when it has a hover card to warm", () => {
+	it("watches a memory link only when it has a hover card to warm", () => {
 		const href = "ao://sessions/project/session/artifacts/notes.md";
 		const { rerender } = render(<AppLink href={href}>notes</AppLink>);
 		expect(observed.has(screen.getByRole("link", { name: "notes" }))).toBe(false);

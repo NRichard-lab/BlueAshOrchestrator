@@ -101,7 +101,7 @@ describe("MemoriesSection", () => {
 		expect(api.calls.some((call) => call.path === "/store/create")).toBe(false);
 	});
 
-	it("offers to copy earlier artifacts and reports the result", async () => {
+	it("offers to copy earlier memories and reports the result", async () => {
 		const api = daemon(status({ legacyArtifactSessions: 3 }));
 		render(<MemoriesSection />);
 		fireEvent.click(await screen.findByRole("button", { name: "Copy into Memories" }));

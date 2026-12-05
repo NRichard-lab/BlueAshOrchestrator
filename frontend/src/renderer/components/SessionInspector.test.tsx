@@ -425,7 +425,7 @@ describe("SessionInspector tabs", () => {
     expect(screen.getByTestId("session-account-summary")).toBeInTheDocument();
   });
 
-  it("shows an orchestrator's direct and rendered HTML artifacts beside Summary and Browser", async () => {
+  it("shows an orchestrator's direct and rendered HTML memories beside Summary and Browser", async () => {
     vi.stubGlobal("IntersectionObserver", class {
       observe() {}
       unobserve() {}
@@ -440,19 +440,19 @@ describe("SessionInspector tabs", () => {
       ],
     })} />);
 
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent?.trim())).toEqual(["Summary", "Browser", "Artifacts"]);
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent?.trim())).toEqual(["Summary", "Browser", "Memories"]);
     expect(screen.getByRole("tab", { name: "Summary" })).toHaveAttribute("aria-selected", "true");
-    await userEvent.click(screen.getByRole("tab", { name: "Artifacts" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Memories" }));
     expect(screen.getByText("direct.html")).toBeInTheDocument();
     expect(screen.getByText("chart.html")).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Files" })).not.toBeInTheDocument();
   });
 
-  it("keeps an orchestrator's pending artifact link available before the list refreshes", () => {
+  it("keeps an orchestrator's pending memory link available before the list refreshes", () => {
     renderWithQuery(<SessionInspector orchestrator artifactRequest={{ key: 1, path: "fresh.html" }}
       session={session([], { kind: "orchestrator", artifactFiles: [] })} view="artifacts" />);
 
-    expect(screen.getByRole("tab", { name: "Artifacts" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Memories" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "Summary" })).toBeInTheDocument();
   });
 
@@ -2096,7 +2096,7 @@ vi.mock("./ShareArtifactPopover", async (importOriginal) => ({
   useReconciledShareLinks: () => shareAccessMock.current,
 }));
 
-describe("SessionInspector Artifacts section", () => {
+describe("SessionInspector Memories section", () => {
   beforeEach(() => {
     vi.stubGlobal("IntersectionObserver", class {
       observe() {}
@@ -2105,7 +2105,7 @@ describe("SessionInspector Artifacts section", () => {
     });
   });
 
-  it("previews the most recent artifacts and lists the rest by name behind Show more", () => {
+  it("previews the most recent memories and lists the rest by name behind Show more", () => {
     const onOpenArtifact = vi.fn();
     // file-0 is the newest; listed oldest first to check the sort.
     const files = Array.from({ length: 7 }, (_, index) =>
@@ -2133,7 +2133,7 @@ describe("SessionInspector Artifacts section", () => {
     expect(onOpenArtifact).toHaveBeenCalledWith({ path: "file-0.md" });
   });
 
-  it("marks published previews and rows by who their link opens for, as on the Artifacts page", () => {
+  it("marks published previews and rows by who their link opens for, as on the Memories page", () => {
     shareAccessMock.current = new Map([["https://viewer.test/artifact/a", "restricted"], ["https://viewer.test/artifact/d", "anyone"]]);
     const files = ["a", "b", "c", "d"].map((name, index) =>
       artifact({ path: `${name}.md`, name: `${name}.md`, kind: "markdown", updatedAt: `2026-06-${20 - index}T00:00:00Z`, ...(name === "a" || name === "d" ? { shareUrl: `https://viewer.test/artifact/${name}` } : {}) }),
@@ -2150,7 +2150,7 @@ describe("SessionInspector Artifacts section", () => {
     shareAccessMock.current = new Map();
   });
 
-  it("shows an artifact list, not the empty PR state, when the session output is artifacts", () => {
+  it("shows a memory list, not the empty PR state, when the session output is memories", () => {
     renderWithQuery(
       <SessionInspector
         session={session([], {
@@ -2163,7 +2163,7 @@ describe("SessionInspector Artifacts section", () => {
       />,
     );
 
-    expect(screen.getByText("Artifacts (2)")).toBeInTheDocument();
+    expect(screen.getByText("Memories (2)")).toBeInTheDocument();
     expect(screen.getByText("notes.md")).toBeInTheDocument();
     expect(screen.getByText("report.html")).toBeInTheDocument();
     expect(
@@ -2171,14 +2171,14 @@ describe("SessionInspector Artifacts section", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("does not show artifacts for a plain PR session with no artifact files", () => {
+  it("does not show memories for a plain PR session with no memory files", () => {
     renderWithQuery(<SessionInspector session={session([pr(7, "open")], { outputType: "pr" })} />);
 
     expect(screen.getByText("Pull request")).toBeInTheDocument();
     expect(screen.queryByText(/Artifacts? /)).not.toBeInTheDocument();
   });
 
-  it("shows separate pull request and artifact sections when a session has both (pr_artifact)", () => {
+  it("shows separate pull request and memory sections when a session has both (pr_artifact)", () => {
     renderWithQuery(
       <SessionInspector
         session={session([pr(7, "open")], {
@@ -2189,12 +2189,12 @@ describe("SessionInspector Artifacts section", () => {
     );
 
     expect(screen.getByText("Pull request")).toBeInTheDocument();
-    expect(screen.getByText("Artifact")).toBeInTheDocument();
+    expect(screen.getByText("Memory")).toBeInTheDocument();
     expect(screen.getAllByText("PR #7").length).toBeGreaterThan(0);
     expect(screen.getByText("notes.md")).toBeInTheDocument();
   });
 
-  it("opens an html artifact in the Artifacts tab", async () => {
+  it("opens an html memory in the Memories tab", async () => {
     const onOpenArtifact = vi.fn();
     renderWithQuery(
       <SessionInspector
@@ -2219,7 +2219,7 @@ describe("SessionInspector Artifacts section", () => {
     expect(postMock).not.toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/preview", expect.anything());
   });
 
-  it("opens an html artifact in the Artifacts tab even after the session terminates", async () => {
+  it("opens an html memory in the Memories tab even after the session terminates", async () => {
     const onOpenArtifact = vi.fn();
     renderWithQuery(
       <SessionInspector
@@ -2246,7 +2246,7 @@ describe("SessionInspector Artifacts section", () => {
     expect(postMock).not.toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/preview", expect.anything());
   });
 
-  it("opens a markdown/file artifact through the artifact viewer flow", () => {
+  it("opens a markdown/file memory through the memory viewer flow", () => {
     const onOpenArtifact = vi.fn();
     renderWithQuery(
       <SessionInspector
@@ -2267,13 +2267,13 @@ describe("SessionInspector Artifacts section", () => {
     );
   });
 
-  it("shows the Artifacts tab whenever the session lists artifacts", () => {
+  it("shows the Memories tab whenever the session lists memories", () => {
     renderWithQuery(<SessionInspector session={session([], { artifactFiles: [artifact({ path: "notes.md", name: "notes.md", kind: "markdown" })] })} />);
     expect(screen.getByRole("tab", { name: "Summary" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "Artifacts" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: "Memories" })).toHaveAttribute("aria-selected", "false");
   });
 
-  it("keeps the Artifacts tab after leaving it", async () => {
+  it("keeps the Memories tab after leaving it", async () => {
     vi.stubGlobal("IntersectionObserver", class {
       observe() {}
       unobserve() {}
@@ -2281,15 +2281,15 @@ describe("SessionInspector Artifacts section", () => {
     });
     const onViewChange = vi.fn();
     renderWithQuery(<SessionInspector onViewChange={onViewChange} session={session([], { artifactFiles: [artifact({ path: "notes.md", name: "notes.md", kind: "markdown" })] })} />);
-    await userEvent.click(screen.getByRole("tab", { name: "Artifacts" }));
-    expect(screen.getByRole("tab", { name: "Artifacts" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(screen.getByRole("tab", { name: "Memories" }));
+    expect(screen.getByRole("tab", { name: "Memories" })).toHaveAttribute("aria-selected", "true");
     await userEvent.click(screen.getByRole("tab", { name: "Summary" }));
     expect(onViewChange).toHaveBeenLastCalledWith("summary");
     expect(screen.getByRole("tab", { name: "Summary" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "Artifacts" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Memories" })).toBeInTheDocument();
   });
 
-  it("keeps the Artifacts tab for a requested artifact the session does not list yet", () => {
+  it("keeps the Memories tab for a requested memory the session does not list yet", () => {
     const onViewChange = vi.fn();
     renderWithQuery(
       <SessionInspector
@@ -2300,25 +2300,25 @@ describe("SessionInspector Artifacts section", () => {
       />,
     );
 
-    expect(screen.getByRole("tab", { name: "Artifacts" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Memories" })).toHaveAttribute("aria-selected", "true");
     expect(onViewChange).not.toHaveBeenCalledWith("summary");
   });
 
-  it("keeps a requested Artifacts view while the session is loading", () => {
+  it("keeps a requested Memories view while the session is loading", () => {
     const onViewChange = vi.fn();
     renderWithQuery(<SessionInspector onViewChange={onViewChange} view="artifacts" />);
 
     expect(onViewChange).not.toHaveBeenCalled();
   });
 
-  it("hides the Artifacts tab when the session has no artifacts", () => {
+  it("hides the Memories tab when the session has no memories", () => {
     renderWithQuery(<SessionInspector session={session([], { artifactFiles: [] })} view="artifacts" />);
 
-    expect(screen.queryByRole("tab", { name: "Artifacts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Memories" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Summary" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("does not render a feedback button on artifact rows", () => {
+  it("does not render a feedback button on memory rows", () => {
     renderWithQuery(
       <SessionInspector
         onOpenArtifact={vi.fn()}

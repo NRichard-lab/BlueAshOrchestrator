@@ -751,7 +751,7 @@ function ArtifactsViewMock({
 		onRequestConsumed?.(request.key);
 	}, [onRequestConsumed, request]);
 	return <div>
-		<span>artifacts view</span>
+		<span>memories view</span>
 		{request ? <span>{`selected ${request.path}`}</span> : null}
 		{request?.feedback ? <span>{`feedback request ${request.key}`}</span> : null}
 	</div>;
@@ -809,7 +809,7 @@ vi.mock("./SessionInspector", () => ({
 					open files
 				</button>
 				<button type="button" onClick={() => onOpenArtifact?.({ feedback: true, path: "report.html" })}>
-					open artifact feedback
+					open memory feedback
 				</button>
 				<button type="button" onClick={() => onOpenReviewFile?.({ path: "src/panel.tsx", line: 42 })}>
 					view review file
@@ -1236,36 +1236,36 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("opens the Artifacts view for an artifact and consumes its feedback request once", async () => {
+	it("opens the Memories view for a memory and consumes its feedback request once", async () => {
 		render(<SessionView sessionId="sess-1" />);
 
-		fireEvent.click(screen.getByRole("button", { name: "open artifact feedback" }));
+		fireEvent.click(screen.getByRole("button", { name: "open memory feedback" }));
 
 		await waitFor(() => expect(artifactFeedbackConsumes).toEqual([1]));
 		await waitFor(() => expect(screen.queryByText("feedback request 1")).not.toBeInTheDocument());
-		expect(screen.getByText("artifacts view")).toBeInTheDocument();
+		expect(screen.getByText("memories view")).toBeInTheDocument();
 		expect(screen.getByText("selected report.html")).toBeInTheDocument();
 		expect(useUiStore.getState().inspectorSessions["sess-1"]?.view).toBe("artifacts");
 		expect(inspectorOpen("sess-1")).toBe(true);
 
 		fireEvent.click(screen.getByRole("tab", { name: "Summary" }));
-		expect(screen.queryByText("artifacts view")).not.toBeInTheDocument();
+		expect(screen.queryByText("memories view")).not.toBeInTheDocument();
 		expect(artifactFeedbackConsumes).toEqual([1]);
 	});
 
-	it("opens the workspace changes from Files after an artifact was opened", async () => {
+	it("opens the workspace changes from Files after a memory was opened", async () => {
 		useUiStore.getState().setFilesSelection("sess-1", { branch: { kind: "branch", name: "main" }, changes: { kind: "commits", shas: [] } });
 		render(<SessionView sessionId="sess-1" />);
 
-		fireEvent.click(screen.getByRole("button", { name: "open artifact feedback" }));
-		await waitFor(() => expect(screen.getByText("artifacts view")).toBeInTheDocument());
+		fireEvent.click(screen.getByRole("button", { name: "open memory feedback" }));
+		await waitFor(() => expect(screen.getByText("memories view")).toBeInTheDocument());
 
 		fireEvent.click(screen.getByRole("button", { name: "open files" }));
 
 		// Files opens on the checked-out branch's default review.
 		expect(useUiStore.getState().inspectorSessions["sess-1"]?.filesSelection).toBeUndefined();
 		expect(useUiStore.getState().inspectorSessions["sess-1"]?.view).toBe("files");
-		expect(screen.queryByText("artifacts view")).not.toBeInTheDocument();
+		expect(screen.queryByText("memories view")).not.toBeInTheDocument();
 	});
 
 	it.each(["idle", "exited"] as const)("automatically resumes imported history once on opening when activity is %s", async (state) => {
@@ -5326,7 +5326,7 @@ describe("SessionView", () => {
 		expect(browserViewOptions.current).toMatchObject({ sessionId: "sess-1", terminated: true });
 	});
 
-	it("keeps Browser live for a terminated session showing an opened artifact preview", () => {
+	it("keeps Browser live for a terminated session showing an opened memory preview", () => {
 		const worker = workerSession("sess-1");
 		worker.status = "merged";
 		worker.isTerminated = true;
@@ -5940,7 +5940,7 @@ describe("SessionView", () => {
 		expect(await screen.findByTestId("session-file-workspace")).toHaveTextContent("/Users/me/worktrees/s/src/App.tsx");
 	});
 
-	it("opens an absolute chat path to a listed artifact in the Artifacts view", async () => {
+	it("opens an absolute chat path to a listed memory in the Memories view", async () => {
 		const worker = workerSession("sess-1");
 		worker.mode = "chat";
 		worker.artifactFiles = [{ kind: "markdown", name: "report.md", path: "out/report.md", size: 10, updatedAt: "2026-06-10T00:00:00Z" }];
@@ -5956,7 +5956,7 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("opens a newly registered artifact of any file type in the Artifacts view", async () => {
+	it("opens a newly registered memory of any file type in the Memories view", async () => {
 		const worker = workerSession("sess-1");
 		worker.artifactFiles = [{ id: "a1", kind: "markdown", name: "old.md", path: "old.md", size: 10, updatedAt: "2026-06-10T00:00:00Z", registered: true }];
 		try {
@@ -5977,7 +5977,7 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("does not reveal a remote host's artifact that only its refetch after entry lists", () => {
+	it("does not reveal a remote host's memory that only its refetch after entry lists", () => {
 		const worker = workerSession("sess-1");
 		const uiKey = sessionUiKey("sess-1", "box-a");
 		worker.artifactFiles = [];
@@ -6016,7 +6016,7 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("keeps Browser on a live page and only badges Artifacts when an artifact is registered", () => {
+	it("keeps Browser on a live page and only badges Memories when a memory is registered", () => {
 		const worker = workerSession("sess-1");
 		worker.artifactFiles = [];
 		worker.previewUrl = "http://localhost:5173/";
@@ -6032,14 +6032,14 @@ describe("SessionView", () => {
 			expect(useUiStore.getState().inspectorSessions["sess-1"]?.view).toBe("browser");
 			expect(inspectorOpen("sess-1")).toBe(true);
 			expect(useUiStore.getState().inspectorSessions["sess-1"]?.artifactsUnseen).toBe(true);
-			expect(screen.queryByText("artifacts view")).not.toBeInTheDocument();
+			expect(screen.queryByText("memories view")).not.toBeInTheDocument();
 		} finally {
 			delete worker.artifactFiles;
 			delete worker.previewUrl;
 		}
 	});
 
-	it("opens Artifacts for a registration while Browser has no page", () => {
+	it("opens Memories for a registration while Browser has no page", () => {
 		const worker = workerSession("sess-1");
 		worker.artifactFiles = [];
 		try {
@@ -6056,7 +6056,7 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("dismisses a session's artifact toast when the user leaves that session", () => {
+	it("dismisses a session's memory toast when the user leaves that session", () => {
 		const worker = workerSession("sess-1");
 		worker.artifactFiles = [];
 		const toastFor = (key: string) => useUiStore.getState().globalToasts.find((entry) => entry.dedupeKey === key);
@@ -6077,7 +6077,7 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("takes the baseline from a cloud session's artifact list once it loads", () => {
+	it("takes the baseline from a cloud session's memory list once it loads", () => {
 		const worker = workerSession("sess-1");
 		// The session arrives before its artifact list.
 		worker.artifactFilesPending = true;
@@ -6100,7 +6100,7 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("only badges Artifacts for a registration while the user is in Files", () => {
+	it("only badges Memories for a registration while the user is in Files", () => {
 		const worker = workerSession("sess-1");
 		worker.artifactFiles = [];
 		try {
@@ -6129,7 +6129,7 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("does not reveal artifacts already registered on entry, or unregistered files", () => {
+	it("does not reveal memories already registered on entry, or unregistered files", () => {
 		const worker = workerSession("sess-1");
 		worker.artifactFiles = [{ id: "a1", kind: "markdown", name: "old.md", path: "old.md", size: 10, updatedAt: "2026-06-10T00:00:00Z", registered: true }];
 		try {
@@ -6140,13 +6140,13 @@ describe("SessionView", () => {
 			];
 			view.rerender(<SessionView sessionId="sess-1" />);
 			expect(useUiStore.getState().inspectorSessions["sess-1"]?.view).not.toBe("artifacts");
-			expect(screen.queryByText("artifacts view")).not.toBeInTheDocument();
+			expect(screen.queryByText("memories view")).not.toBeInTheDocument();
 		} finally {
 			delete worker.artifactFiles;
 		}
 	});
 
-	it("opens an absolute orchestrator chat path to a listed artifact", async () => {
+	it("opens an absolute orchestrator chat path to a listed memory", async () => {
 		const orchestrator = workerSession("sess-orch");
 		orchestrator.mode = "chat";
 		orchestrator.artifactFiles = [{ kind: "html", name: "chart.html", path: "renders/chart.html", size: 10, updatedAt: "2026-06-10T00:00:00Z" }];
@@ -6163,7 +6163,7 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("explains an artifact the session still does not list after a refresh", async () => {
+	it("explains a memory the session still does not list after a refresh", async () => {
 		workerSession("sess-1").mode = "chat";
 		mockAbsolutePathLookup({ data: { sessionId: "sess-1", kind: "artifact", path: "out/new.md" }, error: undefined });
 		render(<SessionView sessionId="sess-1" />);
@@ -6439,7 +6439,7 @@ describe("SessionView", () => {
 		expect(useUiStore.getState().inspectorSessions["sess-1"]?.view).toBe("summary");
 	});
 
-	it("opens a requested markdown artifact in the Artifacts view", () => {
+	it("opens a requested markdown memory in the Memories view", () => {
 		const worker = workspaces[0].sessions[0];
 		worker.artifactFiles = [{ kind: "markdown", name: "report.md", path: "out/report.md", size: 10, updatedAt: "2026-06-10T00:00:00Z" }];
 		try {
@@ -6456,7 +6456,7 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("opens a requested HTML artifact in the Artifacts tab", async () => {
+	it("opens a requested HTML memory in the Memories tab", async () => {
 		const worker = workspaces[0].sessions[0];
 		const previewUrl = "http://ao-preview-artifact.abc.localhost:3001/report.html";
 		worker.artifactFiles = [{ kind: "html", name: "report.html", path: "report.html", previewUrl, size: 10, updatedAt: "2026-06-10T00:00:00Z" }];
@@ -6477,8 +6477,8 @@ describe("SessionView", () => {
 
 	it.each([
 		["direct HTML file", "direct.html"],
-		["render saved as an artifact", "renders/chart.html"],
-	])("opens an orchestrator %s from its artifact link", (_source, path) => {
+		["render saved as a memory", "renders/chart.html"],
+	])("opens an orchestrator %s from its memory link", (_source, path) => {
 		const orchestrator = workerSession("sess-orch");
 		orchestrator.artifactFiles = [{ kind: "html", name: path.split("/").at(-1)!, path, size: 10, updatedAt: "2026-06-10T00:00:00Z" }];
 		try {

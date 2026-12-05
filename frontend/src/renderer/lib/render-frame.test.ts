@@ -27,7 +27,7 @@ describe("render-frame helpers", () => {
 		expect(clampRenderHeight(3)).toBe(80);
 	});
 
-	it("accepts only a relative artifact path with an artifact-files URL", () => {
+	it("accepts only a relative memory path with an artifact-files URL", () => {
 		const artifact = { path: "q3/Q3 (final).html", name: "Q3 (final).html", url: "/api/v1/sessions/p-1/artifact-files/q3/Q3%20%28final%29.html" };
 		const read = (fields: Record<string, unknown>) => readArtifactRef({ event: "artifact" as const, artifact: { ...artifact, ...fields } as never });
 		expect(read({})).toEqual(artifact);
@@ -153,7 +153,7 @@ describe("render-frame helpers", () => {
 		});
 	});
 
-	it("carries the wrapping choice in initial and live context for renders and artifacts", () => {
+	it("carries the wrapping choice in initial and live context for renders and memories", () => {
 		const theme = { appearance: "dark" as const, variables: {} };
 		for (const scrollable of [false, true]) {
 			const fragment = renderThemeFragment(theme, "inline", scrollable, true);

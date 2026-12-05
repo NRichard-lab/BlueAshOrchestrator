@@ -65,10 +65,10 @@ export interface ResolvedShareFile {
  */
 export async function resolveShareFile(dataDir: string, sessionId: unknown, relPath: unknown): Promise<ResolvedShareFile> {
 	if (typeof sessionId !== "string" || !SESSION_ID_PATTERN.test(sessionId) || sessionId === "." || sessionId === "..") {
-		throw new CloudShareError("invalid_file", "Not a session's artifact.");
+		throw new CloudShareError("invalid_file", "Not a session's memory.");
 	}
 	if (typeof relPath !== "string" || relPath === "" || relPath.includes("\0") || path.isAbsolute(relPath) || path.win32.isAbsolute(relPath)) {
-		throw new CloudShareError("invalid_file", "Not a file in the session's artifacts.");
+		throw new CloudShareError("invalid_file", "Not a file in the session's memories.");
 	}
 	let realRoot: string;
 	let realFile: string;
@@ -80,7 +80,7 @@ export async function resolveShareFile(dataDir: string, sessionId: unknown, relP
 	}
 	const relative = path.relative(realRoot, realFile);
 	if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-		throw new CloudShareError("invalid_file", "Only files in the session's artifacts folder can be shared.");
+		throw new CloudShareError("invalid_file", "Only files in the session's memory folder can be shared.");
 	}
 	const segments = relative.split(path.sep);
 	if (segments[0] === VERSIONS_DIR) {
@@ -378,7 +378,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 function sessionApiPath(ref: CloudSessionArtifactRef): string {
 	if (!UUID_PATTERN.test(ref.orgId) || !UUID_PATTERN.test(ref.sessionId)) {
-		throw new CloudShareError("invalid_file", "Not a cloud session's artifact.");
+		throw new CloudShareError("invalid_file", "Not a cloud session's memory.");
 	}
 	return `/orgs/${ref.orgId}/sessions/${ref.sessionId}`;
 }

@@ -454,7 +454,7 @@ describe("attachAppShortcuts", () => {
 	it.each([
 		["macOS", true, "meta"],
 		["Windows/Linux", false, "control"],
-	] as const)("claims zoom chords for an engaged artifact viewer on %s, ahead of the app's View zoom", (_platform, isMac, modifier) => {
+	] as const)("claims zoom chords for an engaged memory viewer on %s, ahead of the app's View zoom", (_platform, isMac, modifier) => {
 		const source = fakeSource();
 		const target = fakeTarget();
 		const primary = modifier === "meta" ? { meta: true } : { control: true };

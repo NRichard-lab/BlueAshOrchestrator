@@ -166,8 +166,8 @@ describe("useTerminateSession", () => {
 
 	it.each([
 		[true, []],
-		[false, [expect.objectContaining({ title: "Session archived, artifacts kept", tone: "error" })]],
-	])("asks the control plane to delete a cloud session's artifacts (confirmed=%s)", async (confirmed, toasts) => {
+		[false, [expect.objectContaining({ title: "Session archived, memories kept", tone: "error" })]],
+	])("asks the control plane to delete a cloud session's memories (confirmed=%s)", async (confirmed, toasts) => {
 		useUiStore.setState({ globalToasts: [] });
 		deleteSessionMock.mockResolvedValue({ session: { id: "session-1", desiredState: "deleted" }, artifactsDeleted: confirmed });
 		const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });

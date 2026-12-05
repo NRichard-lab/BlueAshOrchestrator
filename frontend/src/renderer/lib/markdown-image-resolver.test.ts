@@ -87,10 +87,10 @@ describe("resolveMarkdownImageSrc", () => {
 
 describe("resolveArtifactImageSrc", () => {
 	const origin = "http://ao-preview-artifact.abc.localhost:3001";
-	it("resolves a relative image against the artifact origin and the markdown file's directory", () => {
+	it("resolves a relative image against the memory origin and the markdown file's directory", () => {
 		expect(resolveArtifactImageSrc(origin, "docs/report.md", "./img/a b.png")).toBe(`${origin}/docs/img/a%20b.png`);
 	});
-	it("clamps a parent escape at the artifact root", () => {
+	it("clamps a parent escape at the memory root", () => {
 		expect(resolveArtifactImageSrc(origin, "report.md", "../../x.png")).toBe(`${origin}/x.png`);
 	});
 	it("passes absolute sources through unchanged", () => {

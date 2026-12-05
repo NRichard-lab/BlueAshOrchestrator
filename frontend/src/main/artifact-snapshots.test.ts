@@ -45,7 +45,7 @@ describe("artifactSnapshotKey", () => {
 	});
 });
 
-describe("artifact snapshot store", () => {
+describe("memory snapshot store", () => {
 	it("renders a missing preview once, caches it on disk and serves it without rendering again", async () => {
 		const render = vi.fn(async () => Buffer.from("webp-bytes"));
 		const store = createArtifactSnapshotStore({ directory, render });
@@ -58,7 +58,7 @@ describe("artifact snapshot store", () => {
 		expect((await reopened.get(job()))?.toString()).toBe("webp-bytes");
 	});
 
-	it("renders one artifact once however many cards ask at the same time", async () => {
+	it("renders one memory once however many cards ask at the same time", async () => {
 		let release: (() => void) | undefined;
 		const render = vi.fn(() => new Promise<Buffer>((resolve) => {
 			release = () => resolve(Buffer.from("x"));
@@ -322,7 +322,7 @@ describe("snapshot URLs", () => {
 		expect(artifactSnapshotKey(parseArtifactSnapshotUrl(`${artifactSnapshotUrl(job())}&r=1`)!)).toBe(artifactSnapshotKey(job()));
 	});
 
-	it("refuse another host's artifact and any other URL", () => {
+	it("refuse another host's memory and any other URL", () => {
 		expect(parseArtifactSnapshotUrl(artifactSnapshotUrl(job({ hostId: "host-2" })))).toBeUndefined();
 		expect(parseArtifactSnapshotUrl(artifactSnapshotUrl(job()).replace("://cache/", "://other/"))).toBeUndefined();
 		expect(parseArtifactSnapshotUrl("https://example.com/?s=s1&p=a&u=1&t=dark&y=")).toBeUndefined();

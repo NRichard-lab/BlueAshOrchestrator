@@ -386,7 +386,7 @@ describe("sessionArtifacts", () => {
 		...overrides,
 	});
 
-	it("returns the artifact files when outputType is artifact", () => {
+	it("returns the memory files when outputType is memory", () => {
 		const session = sessionWith({
 			outputType: "artifact",
 			artifactFiles: [artifact({ path: "report.md", kind: "markdown" })],
@@ -402,7 +402,7 @@ describe("sessionArtifacts", () => {
 		expect(sessionArtifacts(session)).toEqual([]);
 	});
 
-	it("returns the artifact files when outputType is pr_artifact (a session with both)", () => {
+	it("returns the memory files when outputType is pr_artifact (a session with both)", () => {
 		const session = sessionWith({
 			outputType: "pr_artifact",
 			artifactFiles: [artifact({ path: "report.md", kind: "markdown" })],
@@ -410,7 +410,7 @@ describe("sessionArtifacts", () => {
 		expect(sessionArtifacts(session)).toEqual([artifact({ path: "report.md", kind: "markdown" })]);
 	});
 
-	it("lists the newest artifact first, not alphabetically", () => {
+	it("lists the newest memory first, not alphabetically", () => {
 		const session = sessionWith({
 			outputType: "artifact",
 			artifactFiles: [
@@ -422,7 +422,7 @@ describe("sessionArtifacts", () => {
 		expect(sessionArtifacts(session).map((file) => file.path)).toEqual(["z-new.md", "m-mid.md", "a-old.md"]);
 	});
 
-	it("is empty when outputType is artifact but artifactFiles is absent", () => {
+	it("is empty when outputType is memory but artifactFiles is absent", () => {
 		expect(sessionArtifacts(sessionWith({ outputType: "artifact" }))).toEqual([]);
 	});
 });

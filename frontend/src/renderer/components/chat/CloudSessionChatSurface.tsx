@@ -1448,7 +1448,7 @@ export function CloudSessionChatSurface({
 	onAuxiliaryTabOrderChange?: (keys: string[]) => void;
 	onOpenFiles?: () => void;
 	onOpenFile?: (path: string) => void;
-	/** Opens one of the session's artifacts in the inspector's Artifacts tab, by its artifact path. */
+	/** Opens one of the session's memories in the inspector's Artifacts tab, by its artifact path. */
 	onOpenArtifact?: (target: { path: string }) => void;
 	controllerTransitioning?: boolean;
 	newWorkDisabled?: boolean;

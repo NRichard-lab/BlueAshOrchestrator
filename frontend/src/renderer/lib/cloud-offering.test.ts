@@ -90,7 +90,7 @@ describe("resolveCloudOffering", () => {
 		expect(resolveCloudOffering(legacy)?.customCoder).toBe(false);
 	});
 
-	it("reads artifacts from the server, off for a control plane that does not say", () => {
+	it("reads memories from the server, off for a control plane that does not say", () => {
 		const me = (artifacts?: boolean): CloudCpMeResponse => ({
 			user, organizations: [org("o1")],
 			offering: offering({ providers: ["freestyle"], defaultProvider: "freestyle", kind: "b2c", artifacts }),

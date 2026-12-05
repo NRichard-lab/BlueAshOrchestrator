@@ -25,7 +25,7 @@ describe("artifactFileIcon", () => {
 		["file", "view.tsx", Code2],
 		["file", "unknown.bin", File],
 		["file", "README", File],
-	] as const)("gives a %s artifact at %s its type's icon", (kind, path, icon) => {
+	] as const)("gives a %s memory at %s its type's icon", (kind, path, icon) => {
 		expect(artifactFileIcon({ kind, path })).toBe(icon);
 	});
 });

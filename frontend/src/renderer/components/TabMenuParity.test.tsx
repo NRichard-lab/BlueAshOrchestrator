@@ -69,7 +69,7 @@ const cases: Array<[string, TabMenuSpec, SessionTabAgentMenu?]> = [
 	["file tab", file("src/app.ts")],
 	["HTML file tab", file("site/index.html")],
 	["diff tab", file("src/app.ts", { kind: "snapshot", label: "abc123" })],
-	["artifact tab", file("report.md", { kind: "artifact" } as never)],
+	["memory tab", file("report.md", { kind: "artifact" } as never)],
 	// A group member closes (SessionView's closePane), the session too.
 	["split group tab on a session", { kind: "group", onUngroup: vi.fn(), member: { ...sessionSpec, onRename: undefined, onClose: vi.fn() } }, terminalAgent],
 	["split group tab on a file", { kind: "group", onUngroup: vi.fn(), member: { ...file("src/app.ts"), closeShortcut: true } }],

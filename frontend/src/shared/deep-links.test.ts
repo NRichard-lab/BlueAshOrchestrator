@@ -6,7 +6,7 @@ describe("isSessionDeepLink", () => {
 		expect(isSessionDeepLink("ao-app://sessions/proj-1/sess-9")).toBe(true);
 	});
 
-	it("accepts an artifact route (the shell resolves the file)", () => {
+	it("accepts a memory route (the shell resolves the file)", () => {
 		expect(isSessionDeepLink("ao-app://sessions/proj-1/sess-9/artifacts/report%20one.md")).toBe(true);
 	});
 
@@ -69,7 +69,7 @@ describe("normalizeSessionDeepLink", () => {
 		expect(normalizeSessionDeepLink("ao-app://sessions/demo/demo-1#frag")).toBe("ao-app://sessions/demo/demo-1");
 	});
 
-	it("keeps the artifact route (without trailing slash or query)", () => {
+	it("keeps the memory route (without trailing slash or query)", () => {
 		expect(normalizeSessionDeepLink("ao-app://sessions/p/s/artifacts/report%20one.md")).toBe(
 			"ao-app://sessions/p/s/artifacts/report%20one.md",
 		);

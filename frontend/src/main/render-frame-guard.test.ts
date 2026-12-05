@@ -15,21 +15,21 @@ describe("blocksRenderFrameNavigation", () => {
 		expect(blocksRenderFrameNavigation(page, "not a url")).toBe(true);
 	});
 
-	it("holds an artifact frame on its page too", () => {
+	it("holds a memory frame on its page too", () => {
 		const artifact = "http://127.0.0.1:3001/api/v1/sessions/p-1/artifact-files/report/index.html";
 		expect(blocksRenderFrameNavigation(artifact, `${artifact}#totals`)).toBe(false);
 		expect(blocksRenderFrameNavigation(artifact, "http://127.0.0.1:3001/api/v1/sessions/p-1/artifact-files/report/other.html")).toBe(true);
 		expect(blocksRenderFrameNavigation(artifact, "https://phish.example/login")).toBe(true);
 	});
 
-	it("holds an artifact framed from its own inline origin on its page", () => {
+	it("holds a memory framed from its own inline origin on its page", () => {
 		const inline = "http://ao-inline-artifact.x.localhost:3001/q3/report.html";
 		expect(blocksRenderFrameNavigation(inline, `${inline}#totals`)).toBe(false);
 		expect(blocksRenderFrameNavigation(inline, "http://ao-inline-artifact.x.localhost:3001/q3/other.html")).toBe(true);
 		expect(blocksRenderFrameNavigation(inline, "https://phish.example/login")).toBe(true);
 	});
 
-	it("keeps a cloud artifact frame under its access prefix", () => {
+	it("keeps a cloud memory frame under its access prefix", () => {
 		const prefix = "https://api.aoagents.dev/api/cloud/v1/artifact-files/token-1/";
 		const page = `${prefix}report.html?v=2026-10-16T09%3A55%3A07Z`;
 		expect(blocksRenderFrameNavigation(page, `${prefix}appendix/notes.html`)).toBe(false);

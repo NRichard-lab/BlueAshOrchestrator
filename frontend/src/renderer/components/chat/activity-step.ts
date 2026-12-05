@@ -710,8 +710,10 @@ function aoStep(args: string[]): CommandStep {
 			return aoBrowserStep(action, (action === "tab" ? values[3] : values[2]) ?? flagValue(args, ["--url"]), page);
 		case "render":
 			return { done: "Rendered a preview", live: "Rendering a preview", icon: "web" };
+		// `ao artifact` is the earlier name of `ao memory`; transcripts written before the rename still use it.
+		case "memory":
 		case "artifact":
-			if (action === "add") return { done: "Saved deliverable", live: "Saving deliverable", ...page(values[2]), icon: "file-new" };
+			if (action === "keep" || action === "add") return { done: "Saved deliverable", live: "Saving deliverable", ...page(values[2]), icon: "file-new" };
 			return { done: "Checked deliverables", live: "Checking deliverables", icon: "list" };
 		case "report":
 			if (args.includes("--done")) return { done: "Marked the task done", live: "Marking the task done", icon: "check" };
@@ -778,6 +780,7 @@ function aoObserves(args: string[]): boolean {
 	const [area, action] = positionals(args, AO_VALUE_FLAGS);
 	if (area === "browser") return AO_BROWSER_OBSERVERS.has(action ?? "");
 	if (area === "session" || area === "review" || area === "artifact") return action === "ls" || action === "list" || action === "get";
+	if (area === "memory") return action === "ls" || action === "list" || action === "show" || action === "search";
 	return area === "project" || area === "help";
 }
 
@@ -1409,7 +1412,7 @@ const SEARCH_VALUE_FLAGS = new Set([
 	"-M", "--max-columns", "-j", "--threads", "--max-depth", "-d", "--include", "--exclude",
 	"--exclude-dir", "--type-add", "--sort", "--sortr",
 ]);
-const AO_VALUE_FLAGS = new Set(["--session", "--note", "--artifact", "--pr-created", "--pr-reviewed", "--name", "--prompt", "--harness", "--agent", "--model", "--mode", "--effort", "--message", "-m", "--project", "--branch", "--ms", "--timeout", "--tab", "--format", "--url"]);
+const AO_VALUE_FLAGS = new Set(["--session", "--note", "--artifact", "--memory", "--title", "--into", "--pr-created", "--pr-reviewed", "--name", "--prompt", "--harness", "--agent", "--model", "--mode", "--effort", "--message", "-m", "--project", "--branch", "--ms", "--timeout", "--tab", "--format", "--url"]);
 const AO_BROWSER_OBSERVERS = new Set(["console", "errors", "snapshot", "screenshot", "get", "eval", "text", "find", "wait"]);
 const GH_VALUE_FLAGS = new Set(["-R", "--repo", "--json", "-q", "--jq", "-t", "--template", "-L", "--limit", "-s", "--state", "-A", "--author", "-B", "--base", "-H", "--head", "-b", "--body", "--title", "-l", "--label", "-X", "--method", "-f", "--raw-field", "-F", "--field", "--input"]);
 const PACKAGE_MANAGER_VALUE_FLAGS = new Set(["--filter", "-F", "-C", "--dir", "--prefix", "--workspace", "--cwd"]);

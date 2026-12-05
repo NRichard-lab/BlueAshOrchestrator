@@ -48,7 +48,7 @@ function renderThumbnails(rows: ArtifactRow[]) {
 	return { ...view, client, rerender: (current: ArtifactRow[]) => view.rerender(wrap(current)) };
 }
 
-describe("cloud artifact thumbnails", () => {
+describe("cloud memory thumbnails", () => {
 	beforeEach(() => {
 		mocks.ready = true;
 		mocks.access.mockReset().mockResolvedValue({ filesPrefix: "/api/cloud/v1/artifact-files/token/", expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() });
@@ -271,7 +271,7 @@ describe("cloud artifact thumbnails", () => {
 
 });
 
-describe("local video artifact thumbnails", () => {
+describe("local video memory thumbnails", () => {
 	const RAW = "http://127.0.0.1:3001/api/v1/sessions/session-1/preview/files/renders/clip.mp4?source=artifact&raw=true";
 	const local = (path: string, rawUrl: string): ArtifactRow => ({ path, name: path, kind: "file", updatedAt: VERSION, sessionId: "session-1", sessionTitle: "Local output", rawUrl });
 

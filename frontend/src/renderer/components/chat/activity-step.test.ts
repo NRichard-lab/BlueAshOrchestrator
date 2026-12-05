@@ -297,7 +297,10 @@ describe("Orchestrator CLI", () => {
 		expect(done("ao browser tab new http://localhost:3000")).toBe("Opened http://localhost:3000");
 		expect(done("ao browser errors | head -20")).toBe("Checked the page for errors");
 		expect(done('ao browser act "Click me button" --expect-dom-change')).toBe("Interacted with the page");
+		expect(done("ao memory keep /data/memories/s-1/hello.html")).toBe("Saved deliverable hello.html");
+		expect(done("ao memory add /data/notes/hello.html --title Hello")).toBe("Saved deliverable hello.html");
 		expect(done("ao artifact add /data/artifacts/s-1/hello.html")).toBe("Saved deliverable hello.html");
+		expect(done("ao memory ls")).toBe("Checked deliverables");
 		expect(done('ao report --checkpoint --note "tests pass"')).toBe("Shared progress");
 		expect(done('ao report --done --note "shipped"')).toBe("Marked the task done");
 		expect(done("ao session claim-pr https://github.com/o/r/pull/12")).toBe("Took over PR #12");
