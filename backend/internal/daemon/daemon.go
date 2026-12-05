@@ -1243,7 +1243,12 @@ func Run(buildVersion string) (retErr error) {
 	// Terminal hooks pass the hook process gate: a Claude process other than
 	// the session's own must not replace its activity or transcript.
 	hookActivity := hookprocess.New(lcStack.LCM, store, runtimeAdapter, nil, log)
+	memoriesSvc := startMemories(ctx, cfg, log)
+	if memoriesSvc != nil {
+		defer memoriesSvc.Close(context.WithoutCancel(ctx))
+	}
 	srv, err := httpd.NewWithDeps(cfg, log, termMgr, httpd.APIDeps{
+		Memories:           memoriesSvc,
 		SessionForks:       sessionForkSvc,
 		Awake:              awakeSvc,
 		Projects:           projectSvc,

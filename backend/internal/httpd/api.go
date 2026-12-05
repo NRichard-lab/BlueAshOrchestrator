@@ -20,6 +20,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/mobilebridge"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/presence"
+	memoriessvc "github.com/aoagents/agent-orchestrator/backend/internal/service/memories"
 	prsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/pr"
 	projectsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/project"
 	reviewsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/review"
@@ -28,15 +29,17 @@ import (
 // APIDeps bundles every service the API layer's controllers depend on.
 type APIDeps struct {
 	// SessionForks serves the experimental fork routes. Nil refuses them.
-	SessionForks       controllers.SessionForkService
-	UsageFlush         func(context.Context)
-	Awake              controllers.AwakeService
-	Agents             controllers.AgentCatalog
-	CodexAccounts      controllers.CodexAccountService
-	AgentAccounts      controllers.AgentAccountService
-	Projects           projectsvc.Manager
-	Sessions           controllers.SessionService
-	ArtifactVersions   controllers.ArtifactVersionService
+	SessionForks     controllers.SessionForkService
+	UsageFlush       func(context.Context)
+	Awake            controllers.AwakeService
+	Agents           controllers.AgentCatalog
+	CodexAccounts    controllers.CodexAccountService
+	AgentAccounts    controllers.AgentAccountService
+	Projects         projectsvc.Manager
+	Sessions         controllers.SessionService
+	ArtifactVersions controllers.ArtifactVersionService
+	// Memories serves the user-owned Memories store. Nil leaves its routes unmounted.
+	Memories           *memoriessvc.Service
 	Automations        controllers.AutomationService
 	DesktopWorkspaces  controllers.DesktopWorkspaceService
 	Activity           controllers.ActivityRecorder
@@ -184,6 +187,7 @@ type API struct {
 	identity       *controllers.IdentityController
 	endpoints      *controllers.EndpointsController
 	localProviders *controllers.LocalProvidersController
+	memories       *controllers.MemoriesController
 	telemetryID    *controllers.TelemetryIdentityController
 	systemInstall  *controllers.SystemInstallController
 	computerUse    *controllers.ComputerUseController
@@ -254,6 +258,7 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		identity:       &controllers.IdentityController{HostID: deps.HostID},
 		endpoints:      &controllers.EndpointsController{Source: deps.Endpoints},
 		localProviders: &controllers.LocalProvidersController{DataDir: cfg.DataDir},
+		memories:       &controllers.MemoriesController{Svc: deps.Memories},
 		telemetryID:    &controllers.TelemetryIdentityController{Source: deps.TelemetryIdentity, LifetimeSessions: deps.LifetimeSessions},
 		systemInstall:  &controllers.SystemInstallController{Installer: deps.Installer},
 		computerUse:    &controllers.ComputerUseController{Svc: deps.ComputerUse},
@@ -406,6 +411,7 @@ func (a *API) Register(root chi.Router) {
 			a.identity.Register(r)
 			a.endpoints.Register(r)
 			a.localProviders.Register(r)
+			a.memories.Register(r)
 			a.telemetryID.Register(r)
 			a.systemInstall.Register(r)
 			a.computerUse.Register(r)

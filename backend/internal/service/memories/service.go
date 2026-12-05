@@ -1,0 +1,525 @@
+// Package memoriessvc is the daemon's Memories service: it owns the open store
+// and the search engine beside it, and is the one place that decides whether
+// memories are available.
+package memoriessvc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/engine"
+)
+
+// Engine states reported to clients.
+const (
+	EngineNotInstalled = "not_installed"
+	EngineInstalling   = "installing"
+	EngineStopped      = "stopped"
+	EngineStarting     = "starting"
+	EngineRunning      = "running"
+	EngineError        = "error"
+)
+
+// Config wires the service.
+type Config struct {
+	Pointer memories.PointerStore
+	// Reserved are the directories a Memories home may not touch.
+	Reserved []memories.Reserved
+	// DataDir is the app data directory, the source of a legacy artifact import.
+	DataDir string
+	// RuntimeRoot holds the engine's rebuildable runtime.
+	RuntimeRoot string
+	Logger      *slog.Logger
+}
+
+// EngineStatus describes the search engine.
+type EngineStatus struct {
+	State   string `json:"state"`
+	Version string `json:"version"`
+	// Error is the last failure, in a sentence.
+	Error       string         `json:"error,omitempty"`
+	RuntimeDir  string         `json:"runtimeDir"`
+	Initialized bool           `json:"initialized"`
+	Index       map[string]int `json:"index"`
+	LastSync    *time.Time     `json:"lastSync,omitempty"`
+	// Log is where setup and server output go.
+	Log string `json:"log"`
+}
+
+// Status is everything a client needs to show where memories are and whether
+// they work.
+type Status struct {
+	memories.Status
+	Warnings []string        `json:"warnings"`
+	Stats    *memories.Stats `json:"stats,omitempty"`
+	Engine   EngineStatus    `json:"engine"`
+	// LegacyArtifactSessions counts artifact folders in the app data directory
+	// that an import would read.
+	LegacyArtifactSessions int `json:"legacyArtifactSessions"`
+}
+
+// Service is safe for concurrent use.
+type Service struct {
+	cfg Config
+	log *slog.Logger
+
+	mu          sync.Mutex
+	store       *memories.Store
+	eng         *engine.Engine
+	engineState string
+	engineErr   string
+	lastSync    *time.Time
+	syncing     bool
+	syncAgain   bool
+	closed      bool
+}
+
+// New returns a service with nothing opened.
+func New(cfg Config) *Service {
+	log := cfg.Logger
+	if log == nil {
+		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	return &Service{cfg: cfg, log: log, engineState: EngineStopped}
+}
+
+// DefaultReserved lists the directories installers, updaters and cleanups can
+// remove, for this daemon.
+func DefaultReserved(dataDir, stateDir string) []memories.Reserved {
+	reserved := []memories.Reserved{
+		{What: "the app data folder", Path: dataDir},
+		{What: "the app state folder", Path: stateDir},
+		{What: "the app's browser profile", Path: filepath.Join(filepath.Dir(dataDir), "electron")},
+		{What: "the temporary folder", Path: os.TempDir()},
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		// The packaged daemon runs from <install>/resources/daemon.
+		if strings.EqualFold(filepath.Base(dir), "daemon") && strings.EqualFold(filepath.Base(filepath.Dir(dir)), "resources") {
+			reserved = append(reserved, memories.Reserved{What: "the install folder", Path: filepath.Dir(filepath.Dir(dir))})
+		}
+	}
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		reserved = append(reserved, memories.Reserved{What: "the folder apps are installed to", Path: filepath.Join(local, "Programs")})
+	}
+	if runtimeDir, err := memories.RuntimeDir(); err == nil {
+		reserved = append(reserved, memories.Reserved{What: "the search engine's runtime folder", Path: runtimeDir})
+	}
+	return reserved
+}
+
+// Open opens the store when the pointer names a ready one, and starts the
+// engine in the background when its runtime is installed. It never creates a
+// store. A store that is not ready is not an error: Status says why.
+func (s *Service) Open(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.openLocked(ctx)
+}
+
+func (s *Service) openLocked(ctx context.Context) {
+	if s.store != nil || s.closed {
+		return
+	}
+	if memories.Inspect(s.cfg.Pointer).State != memories.StateReady {
+		return
+	}
+	store, err := memories.Open(ctx, s.cfg.Pointer)
+	if err != nil {
+		s.log.Warn("memories store not opened", "err", err)
+		return
+	}
+	s.store = store
+	s.log.Info("memories store opened", "home", store.Home(), "store_id", store.ID(), "read_only", store.ReadOnly())
+	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err == nil && !store.ReadOnly() {
+		go s.startEngine(context.WithoutCancel(ctx), false)
+	}
+}
+
+// Close stops the engine and closes the store.
+func (s *Service) Close(ctx context.Context) {
+	s.mu.Lock()
+	s.closed = true
+	eng, store := s.eng, s.store
+	s.eng, s.store = nil, nil
+	s.mu.Unlock()
+	if eng != nil {
+		if err := eng.Stop(ctx); err != nil {
+			s.log.Warn("search engine stop", "err", err)
+		}
+	}
+	if store != nil {
+		_ = store.Close()
+	}
+}
+
+// Store returns the open store, or memories.ErrUnavailable with the reason.
+func (s *Service) Store(ctx context.Context) (*memories.Store, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.openLocked(ctx)
+	if s.store == nil {
+		status := memories.Inspect(s.cfg.Pointer)
+		return nil, fmt.Errorf("%w: %s", memories.ErrUnavailable, status.Reason)
+	}
+	return s.store, nil
+}
+
+// Status reports the store and the engine. It changes nothing.
+func (s *Service) Status(ctx context.Context) Status {
+	s.mu.Lock()
+	s.openLocked(ctx)
+	store := s.store
+	out := Status{Status: memories.Inspect(s.cfg.Pointer), Warnings: []string{}}
+	out.Engine = EngineStatus{State: s.engineState, Version: engine.Version, Error: s.engineErr, RuntimeDir: engine.VersionDir(s.cfg.RuntimeRoot),
+		LastSync: s.lastSync, Index: map[string]int{}, Log: filepath.Join(engine.VersionDir(s.cfg.RuntimeRoot), "logs")}
+	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err != nil && s.engineState != EngineInstalling {
+		out.Engine.State = EngineNotInstalled
+	}
+	s.mu.Unlock()
+	if out.HomePath != "" {
+		out.Warnings = append(out.Warnings, memories.LocationWarnings(out.HomePath)...)
+	}
+	if store != nil {
+		out.ReadOnly = store.ReadOnly()
+		if stats, err := store.Stats(ctx); err == nil {
+			out.Stats = &stats
+		}
+		if counts, err := store.IndexCounts(ctx); err == nil {
+			out.Engine.Index = counts
+		}
+		if v, _, _ := store.Meta(ctx, "engine_initialized"); v == "true" {
+			out.Engine.Initialized = true
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Join(s.cfg.DataDir, "artifacts")); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				out.LegacyArtifactSessions++
+			}
+		}
+	}
+	return out
+}
+
+// Create makes a new store at path. This is the only way one is created.
+func (s *Service) Create(ctx context.Context, path string) (Status, error) {
+	s.mu.Lock()
+	if s.store != nil {
+		s.mu.Unlock()
+		return Status{}, errors.New("a Memories store is already open; move it instead of creating another")
+	}
+	store, err := memories.Create(ctx, s.cfg.Pointer, path, s.cfg.Reserved)
+	if err == nil {
+		s.store = store
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return Status{}, err
+	}
+	return s.Status(ctx), nil
+}
+
+// Locate adopts an existing store at path.
+func (s *Service) Locate(ctx context.Context, path string) (Status, error) {
+	s.stopEngineAndCloseStore(ctx)
+	if _, err := memories.Locate(s.cfg.Pointer, path, s.cfg.Reserved); err != nil {
+		return Status{}, err
+	}
+	return s.Status(ctx), nil
+}
+
+// Move copies the store to path, verifies the copy and switches to it. The old
+// folder is left untouched.
+func (s *Service) Move(ctx context.Context, path string) (Status, error) {
+	store, err := s.Store(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	s.stopEngine(ctx)
+	if _, err := store.Move(ctx, s.cfg.Pointer, path, s.cfg.Reserved); err != nil {
+		return Status{}, err
+	}
+	// The engine's database was not copied (it cannot be while it may be open);
+	// the index is rebuilt from the library at the new place.
+	s.stopEngineAndCloseStore(ctx)
+	moved, err := s.Store(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	if err := moved.SetMeta(ctx, "engine_initialized", "false"); err != nil {
+		return Status{}, err
+	}
+	if err := moved.ClearIndexState(ctx, ""); err != nil {
+		return Status{}, err
+	}
+	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err == nil {
+		go s.startEngine(context.WithoutCancel(ctx), false)
+	}
+	return s.Status(ctx), nil
+}
+
+func (s *Service) stopEngineAndCloseStore(ctx context.Context) {
+	s.stopEngine(ctx)
+	s.mu.Lock()
+	store := s.store
+	s.store = nil
+	s.mu.Unlock()
+	if store != nil {
+		_ = store.Close()
+	}
+}
+
+// Import copies the legacy artifacts under the app data directory into the store.
+func (s *Service) Import(ctx context.Context) (memories.ImportReport, error) {
+	store, err := s.Store(ctx)
+	if err != nil {
+		return memories.ImportReport{}, err
+	}
+	report, err := store.ImportArtifacts(ctx, memories.ImportOptions{DataDir: s.cfg.DataDir})
+	s.Changed()
+	return report, err
+}
+
+// SearchResult is keyword hits plus, when the engine is running, hits by meaning.
+type SearchResult struct {
+	Keyword  []memories.Hit `json:"keyword"`
+	Semantic []engine.Hit   `json:"semantic"`
+	// SemanticAvailable is false when the engine is not running; keyword search always works.
+	SemanticAvailable bool   `json:"semanticAvailable"`
+	SemanticError     string `json:"semanticError,omitempty"`
+}
+
+// Search finds memories by words and, when the engine runs, by meaning.
+func (s *Service) Search(ctx context.Context, query string, limit int, scopeTags ...string) (SearchResult, error) {
+	store, err := s.Store(ctx)
+	if err != nil {
+		return SearchResult{}, err
+	}
+	out := SearchResult{Semantic: []engine.Hit{}}
+	if out.Keyword, err = store.Search(ctx, query, limit); err != nil {
+		return out, err
+	}
+	s.mu.Lock()
+	eng := s.eng
+	s.mu.Unlock()
+	if eng == nil || !eng.Running() || strings.TrimSpace(query) == "" {
+		return out, nil
+	}
+	out.SemanticAvailable = true
+	hits, err := engine.Search(ctx, store, eng, query, limit, scopeTags...)
+	if err != nil {
+		// The engine is an addition: its failure must not fail the search.
+		out.SemanticError = err.Error()
+	}
+	out.Semantic = hits
+	return out, nil
+}
+
+// ---- engine
+
+// EngineSetup installs the engine's runtime, then starts it. It returns at
+// once; Status reports progress.
+func (s *Service) EngineSetup(ctx context.Context) error {
+	if _, err := s.Store(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.engineState == EngineInstalling || s.engineState == EngineStarting {
+		s.mu.Unlock()
+		return nil
+	}
+	s.engineState, s.engineErr = EngineInstalling, ""
+	s.mu.Unlock()
+	go func() {
+		bg := context.WithoutCancel(ctx)
+		if err := s.provision(bg); err != nil {
+			s.setEngine(EngineError, err.Error())
+			return
+		}
+		s.startEngine(bg, false)
+	}()
+	return nil
+}
+
+func (s *Service) provision(ctx context.Context) error {
+	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err == nil {
+		return nil
+	}
+	python, err := engine.FindPython(ctx)
+	if err != nil {
+		return err
+	}
+	logDir := filepath.Join(engine.VersionDir(s.cfg.RuntimeRoot), "logs")
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		return err
+	}
+	logFile, err := os.OpenFile(filepath.Join(logDir, "setup.log"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	_, err = engine.Provision(ctx, python, s.cfg.RuntimeRoot, logFile)
+	return err
+}
+
+// EngineStart starts the engine when its runtime is installed.
+func (s *Service) EngineStart(ctx context.Context) error {
+	if _, err := s.Store(ctx); err != nil {
+		return err
+	}
+	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err != nil {
+		return err
+	}
+	go s.startEngine(context.WithoutCancel(ctx), false)
+	return nil
+}
+
+// EngineStop stops the engine. Memories keep working without it.
+func (s *Service) EngineStop(ctx context.Context) { s.stopEngine(ctx) }
+
+// EngineRebuild discards the index and builds it again from the library. The
+// library itself is not touched.
+func (s *Service) EngineRebuild(ctx context.Context) error {
+	store, err := s.Store(ctx)
+	if err != nil {
+		return err
+	}
+	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err != nil {
+		return err
+	}
+	s.stopEngine(ctx)
+	if err := store.SetMeta(ctx, "engine_initialized", "false"); err != nil {
+		return err
+	}
+	if err := store.ClearIndexState(ctx, ""); err != nil {
+		return err
+	}
+	// Only the derived index: the path is fixed and inside the home's hindsight folder.
+	if err := os.RemoveAll(engine.Pg0Home(store.Home())); err != nil {
+		return fmt.Errorf("remove the old index: %w", err)
+	}
+	go s.startEngine(context.WithoutCancel(ctx), true)
+	return nil
+}
+
+func (s *Service) setEngine(state, errText string) {
+	s.mu.Lock()
+	s.engineState, s.engineErr = state, errText
+	s.mu.Unlock()
+	if errText != "" {
+		s.log.Warn("search engine", "state", state, "err", errText)
+	}
+}
+
+func (s *Service) startEngine(ctx context.Context, rebuild bool) {
+	s.mu.Lock()
+	if s.closed || s.store == nil || s.eng != nil || s.engineState == EngineStarting {
+		s.mu.Unlock()
+		return
+	}
+	store := s.store
+	s.engineState, s.engineErr = EngineStarting, ""
+	s.mu.Unlock()
+
+	rt, _, err := engine.Locate(s.cfg.RuntimeRoot)
+	if err != nil {
+		s.setEngine(EngineNotInstalled, "")
+		return
+	}
+	initialized, _, _ := store.Meta(ctx, "engine_initialized")
+	eng, err := engine.Start(ctx, engine.Options{Home: store.Home(), Runtime: rt, Initialized: initialized == "true" && !rebuild})
+	if err != nil {
+		s.setEngine(EngineError, err.Error())
+		return
+	}
+	if err := store.SetMeta(ctx, "engine_initialized", "true"); err != nil {
+		_ = eng.Stop(ctx)
+		s.setEngine(EngineError, err.Error())
+		return
+	}
+	_ = store.SetMeta(ctx, "engine_version", engine.Version)
+	s.mu.Lock()
+	if s.closed || s.store != store {
+		s.mu.Unlock()
+		_ = eng.Stop(ctx)
+		return
+	}
+	s.eng, s.engineState = eng, EngineRunning
+	s.mu.Unlock()
+	s.log.Info("search engine running", "url", eng.BaseURL, "created_index", eng.FirstStart)
+	s.Changed()
+}
+
+func (s *Service) stopEngine(ctx context.Context) {
+	s.mu.Lock()
+	eng := s.eng
+	s.eng = nil
+	if s.engineState == EngineRunning || s.engineState == EngineError {
+		s.engineState, s.engineErr = EngineStopped, ""
+	}
+	s.mu.Unlock()
+	if eng != nil {
+		if err := eng.Stop(ctx); err != nil {
+			s.log.Warn("search engine stop", "err", err)
+		}
+	}
+}
+
+// Changed tells the service that library content changed, so the index should
+// catch up. It returns at once; syncs never overlap.
+func (s *Service) Changed() {
+	s.mu.Lock()
+	if s.eng == nil || s.store == nil || s.closed {
+		s.mu.Unlock()
+		return
+	}
+	if s.syncing {
+		s.syncAgain = true
+		s.mu.Unlock()
+		return
+	}
+	s.syncing = true
+	store, eng := s.store, s.eng
+	s.mu.Unlock()
+	go func() {
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+			report, err := engine.Sync(ctx, store, eng)
+			cancel()
+			now := time.Now().UTC()
+			s.mu.Lock()
+			if err != nil {
+				s.engineErr = "index sync: " + err.Error()
+			} else {
+				s.lastSync = &now
+				if strings.HasPrefix(s.engineErr, "index sync: ") {
+					s.engineErr = ""
+				}
+			}
+			again := s.syncAgain && err == nil && s.eng == eng && !s.closed
+			s.syncAgain = false
+			if !again {
+				s.syncing = false
+			}
+			s.mu.Unlock()
+			if err != nil {
+				s.log.Warn("search index sync", "err", err)
+			} else if report != (engine.SyncReport{}) {
+				s.log.Info("search index synced", "indexed", report.Indexed, "removed", report.Removed, "skipped", report.Skipped, "failed", report.Failed)
+			}
+			if !again {
+				return
+			}
+		}
+	}()
+}
