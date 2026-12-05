@@ -259,3 +259,95 @@ func TestLocateOfAFolderThatIsNotAStoreKeepsTheStoreInUse(t *testing.T) {
 		t.Fatalf("status after a refused Locate = %+v", status)
 	}
 }
+
+// A marker is not a store. A folder with a valid marker whose catalog is
+// missing, or is not a catalog, must not become the store: the pointer stays
+// where it was, the store that was in use stays usable, and nothing is created
+// in the candidate, least of all a new, empty catalog.
+func TestLocateRefusesAFolderWhoseCatalogIsMissingOrCorrupt(t *testing.T) {
+	for name, damage := range map[string]func(t *testing.T, catalog string){
+		"the catalog is missing": func(t *testing.T, catalog string) {
+			for _, suffix := range []string{"", "-wal", "-shm"} {
+				if err := os.Remove(catalog + suffix); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+			}
+		},
+		"the catalog is not a catalog": func(t *testing.T, catalog string) {
+			for _, suffix := range []string{"-wal", "-shm"} {
+				_ = os.Remove(catalog + suffix)
+			}
+			if err := os.WriteFile(catalog, []byte("this is not a database, however it is named"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			root := t.TempDir()
+			pointer := memories.FilePointer{Path: filepath.Join(root, "pointer.json")}
+			home, candidate := filepath.Join(root, "Working"), filepath.Join(root, "Candidate")
+
+			// The candidate: a real store, then damaged. Its marker stays valid.
+			other := New(Config{Pointer: memories.FilePointer{Path: filepath.Join(root, "other-pointer.json")}})
+			if _, err := other.Create(ctx, candidate); err != nil {
+				t.Fatal(err)
+			}
+			other.Close(ctx)
+			catalog := filepath.Join(candidate, "catalog", "memories.db")
+			damage(t, catalog)
+			if _, err := memories.ReadMarker(candidate); err != nil {
+				t.Fatalf("the candidate's marker should still be valid: %v", err)
+			}
+			before, _ := os.ReadFile(catalog)
+
+			// The store in use, with something in it.
+			svc := newTestService(t, pointer)
+			if _, err := svc.Create(ctx, home); err != nil {
+				t.Fatal(err)
+			}
+			store, err := svc.Store(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, err := store.CreateMemory(ctx, memories.NewMemory{ScopeKind: memories.ScopeUser, ScopeID: "me", Title: "Notes"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.AddFile(ctx, m.ID, memories.FileInput{RelPath: "a.txt", Content: strings.NewReader("kept")}); err != nil {
+				t.Fatal(err)
+			}
+			storeID := svc.Status(ctx).StoreID
+
+			if status, err := svc.Locate(ctx, candidate); err == nil {
+				t.Fatalf("the damaged folder was located: %+v", status)
+			}
+
+			// The pointer and the store that was in use are as they were.
+			if p, ok, err := pointer.Read(); err != nil || !ok || p.HomePath != home || p.StoreID != storeID {
+				t.Fatalf("pointer after the refused Locate = %+v, %v, %v", p, ok, err)
+			}
+			if status := svc.Status(ctx); status.State != memories.StateReady || status.HomePath != home || status.StoreID != storeID {
+				t.Fatalf("status after the refused Locate = %+v", status)
+			}
+			again, err := svc.Store(ctx)
+			if err != nil || again.Home() != home {
+				t.Fatalf("the store in use = %v, %v", again, err)
+			}
+			if got, err := again.Memory(ctx, m.ID); err != nil || len(got.Attachments) != 1 {
+				t.Fatalf("the working store's content = %+v, %v", got, err)
+			}
+			if _, err := again.AddFile(ctx, m.ID, memories.FileInput{RelPath: "b.txt", Content: strings.NewReader("still writable")}); err != nil {
+				t.Fatalf("the working store refuses writes after a refused Locate: %v", err)
+			}
+			// The candidate was not made into an empty store.
+			after, err := os.ReadFile(catalog)
+			switch {
+			case before == nil && !os.IsNotExist(err):
+				t.Fatalf("a catalog was created in the candidate: %d bytes, %v", len(after), err)
+			case before != nil && string(after) != string(before):
+				t.Fatal("the candidate's catalog was rewritten")
+			}
+		})
+	}
+}

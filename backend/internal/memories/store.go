@@ -238,7 +238,10 @@ func Create(ctx context.Context, pointer PointerStore, path string, reserved []R
 }
 
 // Locate points this user at an existing store. The folder must already hold a
-// marker; its store id is adopted. Nothing in the folder is changed.
+// whole store: a marker, and the catalog that belongs to it. Its store id is
+// adopted. Nothing in the folder is changed, and the pointer is written only
+// after the catalog has been opened and read, so a folder that cannot be used
+// never replaces one that can.
 func Locate(pointer PointerStore, path string, reserved []Reserved) (Status, error) {
 	if err := ValidateHome(path, reserved); err != nil {
 		return Status{}, err
@@ -251,10 +254,41 @@ func Locate(pointer PointerStore, path string, reserved []Reserved) (Status, err
 	if err != nil {
 		return Status{}, err
 	}
+	if err := checkCatalog(home, marker); err != nil {
+		return Status{}, err
+	}
 	if err := pointer.Write(Pointer{HomePath: home, StoreID: marker.StoreID}); err != nil {
 		return Status{}, err
 	}
 	return Inspect(pointer), nil
+}
+
+// checkCatalog proves that the folder's catalog is there, is a catalog, and is
+// the one its marker names. It opens the catalog read-only: a missing catalog
+// is reported, never created, which is what makes an empty store impossible to
+// end up with by pointing at the wrong folder.
+func checkCatalog(home string, marker Marker) error {
+	file := filepath.Join(home, catalogDir, catalogName)
+	if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s has a Memories marker but no catalog (%s is missing); it cannot be used as it is", home, filepath.Join(catalogDir, catalogName))
+	} else if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	db, err := openCatalog(ctx, home, true)
+	if err != nil {
+		return fmt.Errorf("the catalog in %s cannot be opened: %w", home, err)
+	}
+	defer func() { _ = db.Close() }()
+	var catalogID string
+	if err := db.QueryRowContext(ctx, `SELECT value FROM store_meta WHERE key = 'store_id'`).Scan(&catalogID); err != nil {
+		return fmt.Errorf("the catalog in %s cannot be read: %w", home, err)
+	}
+	if catalogID != marker.StoreID {
+		return fmt.Errorf("the catalog in %s belongs to store %s, not to the store its marker names (%s)", home, catalogID, marker.StoreID)
+	}
+	return nil
 }
 
 // Open opens the store the pointer names. It fails with ErrUnavailable unless
