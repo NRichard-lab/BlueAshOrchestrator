@@ -4279,6 +4279,117 @@ paths:
       summary: Fetch link-preview metadata (Open Graph) for an external URL
       tags:
       - link-preview
+  /api/v1/local-providers:
+    get:
+      operationId: listLocalProviders
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllersLocalProvidersResponse'
+          description: OK
+      summary: List local model endpoints and probe each one
+      tags:
+      - settings
+    post:
+      operationId: addLocalProvider
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControllersAddLocalProviderRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllersLocalProvider'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllersLocalProviderError'
+          description: Bad Request
+      summary: Add a local model endpoint
+      tags:
+      - settings
+  /api/v1/local-providers/{name}:
+    delete:
+      operationId: removeLocalProvider
+      parameters:
+      - description: Local endpoint name.
+        in: path
+        name: name
+        required: true
+        schema:
+          description: Local endpoint name.
+          type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllersLocalProviderError'
+          description: Not Found
+      summary: Remove a local model endpoint
+      tags:
+      - settings
+  /api/v1/local-providers/harness-link:
+    delete:
+      operationId: clearLocalHarnessLink
+      responses:
+        "204":
+          description: No Content
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllersLocalProviderError'
+          description: Internal Server Error
+      summary: Unlink the Local harness
+      tags:
+      - settings
+    get:
+      operationId: getLocalHarnessLink
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllersLocalHarnessLink'
+          description: OK
+      summary: Read which endpoint and model the Local harness runs on
+      tags:
+      - settings
+    put:
+      operationId: setLocalHarnessLink
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControllersPutLocalHarnessLinkRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllersLocalHarnessLink'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllersLocalProviderError'
+          description: Bad Request
+      summary: Link the Local harness to an endpoint and model
+      tags:
+      - settings
   /api/v1/mobile/browser-control:
     post:
       operationId: setMobileBrowserRemoteAccess
@@ -18302,6 +18413,19 @@ components:
         disabled:
           type: boolean
       type: object
+    ControllersAddLocalProviderRequest:
+      properties:
+        baseUrl:
+          type: string
+        kind:
+          type: string
+        name:
+          type: string
+      required:
+      - name
+      - baseUrl
+      - kind
+      type: object
     ControllersBrowserChromeChannel:
       properties:
         available:
@@ -18421,6 +18545,103 @@ components:
           type: string
         deleteArtifacts:
           type: boolean
+      type: object
+    ControllersLocalHarnessLink:
+      properties:
+        endpointName:
+          type: string
+        harness:
+          type: string
+        hasApiKey:
+          type: boolean
+        linked:
+          type: boolean
+        model:
+          type: string
+        openCodeModel:
+          type: string
+        requires:
+          type: string
+      required:
+      - linked
+      - hasApiKey
+      - harness
+      - requires
+      type: object
+    ControllersLocalProvider:
+      properties:
+        baseUrl:
+          type: string
+        builtin:
+          type: boolean
+        error:
+          type: string
+        harnessEnv:
+          type: string
+        kind:
+          type: string
+        models:
+          items:
+            type: string
+          type: array
+        name:
+          type: string
+        reachable:
+          type: boolean
+      required:
+      - name
+      - baseUrl
+      - kind
+      - builtin
+      - reachable
+      - harnessEnv
+      type: object
+    ControllersLocalProviderError:
+      properties:
+        error:
+          type: string
+      required:
+      - error
+      type: object
+    ControllersLocalProviderPreset:
+      properties:
+        baseUrl:
+          type: string
+        kind:
+          type: string
+        name:
+          type: string
+      required:
+      - name
+      - baseUrl
+      - kind
+      type: object
+    ControllersLocalProvidersResponse:
+      properties:
+        endpoints:
+          items:
+            $ref: '#/components/schemas/ControllersLocalProvider'
+          type: array
+        harnessLink:
+          $ref: '#/components/schemas/ControllersLocalHarnessLink'
+        notes:
+          additionalProperties:
+            type: string
+          type:
+          - object
+          - "null"
+        presets:
+          items:
+            $ref: '#/components/schemas/ControllersLocalProviderPreset'
+          type: array
+        probedAt:
+          type: string
+      required:
+      - endpoints
+      - presets
+      - notes
+      - harnessLink
+      - probedAt
       type: object
     ControllersPairDeviceRequest:
       properties:
@@ -18657,6 +18878,19 @@ components:
       - key
       - kind
       - title
+      type: object
+    ControllersPutLocalHarnessLinkRequest:
+      properties:
+        apiKey:
+          type: string
+        endpointName:
+          type: string
+        model:
+          type: string
+      required:
+      - endpointName
+      - model
+      - apiKey
       type: object
     ControllersRemoteHostAccountTokenResponse:
       properties:

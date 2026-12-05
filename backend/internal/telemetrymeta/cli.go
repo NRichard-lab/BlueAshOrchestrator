@@ -77,6 +77,10 @@ var legacyActorlessSystemCLICommands = map[string]struct{}{
 }
 
 var legacyActorlessUserCLICommands = map[string]struct{}{
+	"ao local-provider":                         {},
+	"ao local-provider add":                     {},
+	"ao local-provider ls":                      {},
+	"ao local-provider rm":                      {},
 	"ao memory":                                 {},
 	"ao memory add":                             {},
 	"ao memory engine":                          {},

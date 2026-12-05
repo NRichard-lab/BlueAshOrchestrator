@@ -17,6 +17,11 @@ func TestEverySupportedHarnessHasAccountSetupMethod(t *testing.T) {
 		domain.HarnessAgy: true, domain.HarnessAuggie: true, domain.HarnessMiMoCode: true,
 	}
 	for _, harness := range domain.AllHarnesses {
+		if harness == domain.HarnessLocal {
+			// The local harness talks to a model endpoint on this machine, linked
+			// with `ao local-provider`. There is no account and no key to set up.
+			continue
+		}
 		methods := loginMethods(string(harness))
 		if len(methods) == 0 {
 			t.Errorf("%s has no Account setup method", harness)
