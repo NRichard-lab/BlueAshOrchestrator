@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories"
+	memoriessvc "github.com/aoagents/agent-orchestrator/backend/internal/service/memories"
 )
 
 type fakeSessionFolders struct {
@@ -257,4 +259,67 @@ func TestSessionFoldersAreRepairedToTheStoreInUse(t *testing.T) {
 	// Running it again changes nothing.
 	repairSessionFolders(ctx, store, sessions, log)
 	check("after a second repair")
+}
+
+// Reinstall, or a folder moved by hand: the user locates the store, and the
+// very next request for a session's files must be served from it. The repair
+// is part of opening the store, not something that happens a moment later.
+func TestSessionFilesAreServedFromALocatedStoreAtOnce(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	pointer := memories.FilePointer{Path: filepath.Join(root, "pointer.json")}
+	oldHome, newHome := filepath.Join(root, "First"), filepath.Join(root, "Second")
+	const session = domain.SessionID("s-1")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	sessions := &fakeSessionFolders{sessions: map[domain.SessionID]domain.SessionRecord{}}
+	service := func() *memoriessvc.Service {
+		return memoriessvc.New(memoriessvc.Config{
+			Pointer: pointer, DataDir: filepath.Join(root, "data"), RuntimeRoot: filepath.Join(root, "runtime"), Logger: log,
+			OnOpened: func(ctx context.Context, store *memories.Store) { repairSessionFolders(ctx, store, sessions, log) },
+		})
+	}
+
+	first := service()
+	if _, err := first.Create(ctx, oldHome); err != nil {
+		t.Fatal(err)
+	}
+	dir := first.SessionLayout().Dir(session)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "report.html"), []byte("<p>kept</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := first.SessionFiles().AddSessionArtifacts(ctx, session, []domain.SessionArtifactRegistration{{Path: "report.html"}}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	sessions.sessions[session] = domain.SessionRecord{ID: session, Metadata: domain.SessionMetadata{ArtifactDir: dir}}
+	first.Close(ctx)
+
+	// The app is closed; the folder is moved; the app starts and the user locates it.
+	if err := os.Rename(oldHome, newHome); err != nil {
+		t.Fatal(err)
+	}
+	svc := service()
+	defer svc.Close(ctx)
+	svc.Open(ctx)
+	if got := sessions.sessions[session].Metadata.ArtifactDir; got != dir {
+		t.Fatalf("a session was repointed while its store is missing: %s", got)
+	}
+	if _, err := svc.Locate(ctx, newHome); err != nil {
+		t.Fatal(err)
+	}
+
+	// Immediately, with no waiting.
+	recorded := sessions.sessions[session].Metadata.ArtifactDir
+	if !strings.HasPrefix(recorded, newHome) {
+		t.Fatalf("right after Locate the session still records %s, want a folder under %s", recorded, newHome)
+	}
+	if data, err := os.ReadFile(filepath.Join(recorded, "report.html")); err != nil || string(data) != "<p>kept</p>" {
+		t.Fatalf("the session's file through its recorded folder = %q, %v", data, err)
+	}
+	rows, err := svc.SessionFiles().ListSessionArtifacts(ctx, session)
+	if err != nil || len(rows) != 1 || rows[0].Path != "report.html" || rows[0].RegisteredAt == nil {
+		t.Fatalf("the session's files right after Locate = %+v, %v", rows, err)
+	}
 }

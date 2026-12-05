@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -105,23 +106,10 @@ func TestSessionFilesFollowAStoreTheUserRelocatedByHand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var openedMu sync.Mutex
-	var opened []string
-	lastOpened := func() string {
-		openedMu.Lock()
-		defer openedMu.Unlock()
-		if len(opened) == 0 {
-			return ""
-		}
-		return opened[len(opened)-1]
-	}
+	var opened []string // written under the service's lock, read after its calls return
 	svc := New(Config{
 		Pointer: pointer, DataDir: filepath.Join(root, "data"), RuntimeRoot: filepath.Join(root, "runtime"),
-		OnReady: func(_ context.Context, store *memories.Store) {
-			openedMu.Lock()
-			defer openedMu.Unlock()
-			opened = append(opened, store.Home())
-		},
+		OnOpened: func(_ context.Context, store *memories.Store) { opened = append(opened, store.Home()) },
 	})
 	t.Cleanup(func() { svc.Close(ctx) })
 	svc.Open(ctx)
@@ -143,12 +131,11 @@ func TestSessionFilesFollowAStoreTheUserRelocatedByHand(t *testing.T) {
 	if status.State != memories.StateReady || status.HomePath != newHome || status.StoreID != storeID {
 		t.Fatalf("status after locate = %+v, want the same store at %s", status, newHome)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for lastOpened() != newHome && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := lastOpened(); got != newHome {
-		t.Fatalf("the located store was not announced for repair: last opened %q", got)
+	// No waiting: by the time Locate returns, the located store has been handed
+	// over for repair, and the very next request for a session's files is served
+	// from it.
+	if len(opened) != 1 || opened[0] != newHome {
+		t.Fatalf("the located store was not handed over for repair before Locate returned: %v", opened)
 	}
 	moved := svc.SessionLayout().Dir(session)
 	if !strings.HasPrefix(moved, newHome) {
@@ -169,5 +156,106 @@ func TestSessionFilesFollowAStoreTheUserRelocatedByHand(t *testing.T) {
 	}
 	if history, _ := files.ListSessionArtifactVersions(ctx, session, "report.html"); len(history) != 2 {
 		t.Fatalf("history at the new place = %+v, want both versions", history)
+	}
+}
+
+// Locating a copy of the store while other callers ask for the store and its
+// status. Closing the old store, switching the pointer and opening the located
+// one are one step: nobody arriving in between may reopen the old store from
+// the old pointer, or the service would go on using the folder the user just
+// pointed away from.
+func TestLocateIsOneStepForConcurrentCallers(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	pointer := memories.FilePointer{Path: filepath.Join(root, "pointer.json")}
+	first, second := filepath.Join(root, "First"), filepath.Join(root, "Second")
+	svc := newTestService(t, pointer)
+	if _, err := svc.Create(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	// The user copies the folder; both copies are complete stores with one id.
+	svc.Close(ctx)
+	if err := os.CopyFS(second, os.DirFS(first)); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(second, "datadir.lock"))
+	svc = newTestService(t, pointer)
+	svc.Open(ctx)
+
+	var located atomic.Bool
+	stop := make(chan struct{})
+	problems := make(chan string, 64)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				after := located.Load() // read before asking, so "after" is certain
+				store, err := svc.Store(ctx)
+				status := svc.Status(ctx)
+				switch {
+				case err != nil:
+					// Between the two stores there may be none; that is not a wrong one.
+				case store.Home() != first && store.Home() != second:
+					problems <- "an unknown store: " + store.Home()
+				case after && store.Home() != second:
+					problems <- "the old store after Locate returned: " + store.Home()
+				}
+				if after && status.State == memories.StateReady && status.HomePath != second {
+					problems <- "status names the old folder after Locate returned: " + status.HomePath
+				}
+			}
+		}()
+	}
+
+	status, err := svc.Locate(ctx, second)
+	located.Store(true)
+	if err != nil || status.State != memories.StateReady || status.HomePath != second {
+		t.Fatalf("Locate = %+v, %v", status, err)
+	}
+	for range 200 {
+		store, err := svc.Store(ctx)
+		if err != nil || store.Home() != second {
+			t.Fatalf("after Locate the store in use is %v, %v; want %s", store, err, second)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(stop)
+	wg.Wait()
+	close(problems)
+	for problem := range problems {
+		t.Error(problem)
+	}
+}
+
+// A folder that is refused leaves the store that was in use, in use.
+func TestLocateOfAFolderThatIsNotAStoreKeepsTheStoreInUse(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	svc := newTestService(t, memories.FilePointer{Path: filepath.Join(root, "pointer.json")})
+	home := filepath.Join(root, "Memories")
+	if _, err := svc.Create(ctx, home); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(root, "Empty")
+	if err := os.MkdirAll(empty, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Locate(ctx, empty); err == nil {
+		t.Fatal("a folder with no store in it was located")
+	}
+	store, err := svc.Store(ctx)
+	if err != nil || store.Home() != home {
+		t.Fatalf("the store in use after a refused Locate = %v, %v; want %s", store, err, home)
+	}
+	if status := svc.Status(ctx); status.State != memories.StateReady || status.HomePath != home {
+		t.Fatalf("status after a refused Locate = %+v", status)
 	}
 }

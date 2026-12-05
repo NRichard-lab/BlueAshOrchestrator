@@ -44,6 +44,12 @@ type Config struct {
 	// OnReady is called, in its own goroutine, each time the store has been
 	// opened. The daemon uses it to move the files of earlier sessions in.
 	OnReady func(ctx context.Context, store *memories.Store)
+	// OnOpened is called every time a store is opened, before the open returns
+	// and before any caller can get the store. It is for what must be true by the
+	// time the store is used: here, that sessions' recorded folders lead into the
+	// store that is now in use. It runs under the service's lock, so it must be
+	// quick and must not call back into the service.
+	OnOpened func(ctx context.Context, store *memories.Store)
 	// SessionExists reports whether a session is known. Nil means every id is.
 	SessionExists func(ctx context.Context, id domain.SessionID) bool
 }
@@ -153,8 +159,11 @@ func (s *Service) openLocked(ctx context.Context) {
 		s.log.Warn("memories store not opened", "err", err)
 		return
 	}
-	s.store = store
 	s.log.Info("memories store opened", "home", store.Home(), "store_id", store.ID(), "read_only", store.ReadOnly())
+	if s.cfg.OnOpened != nil {
+		s.cfg.OnOpened(ctx, store)
+	}
+	s.store = store
 	if s.cfg.OnReady != nil && !store.ReadOnly() {
 		go s.cfg.OnReady(context.WithoutCancel(ctx), store)
 	}
@@ -282,10 +291,13 @@ func (s *Service) Create(ctx context.Context, path string) (Status, error) {
 	s.mu.Lock()
 	if s.store != nil {
 		s.mu.Unlock()
-		return Status{}, errors.New("a Memories store is already open; move it instead of creating another")
+		return Status{}, errors.New("a Memories store is already in use; another cannot be created beside it")
 	}
 	store, err := memories.Create(ctx, s.cfg.Pointer, path, s.cfg.Reserved)
 	if err == nil {
+		if s.cfg.OnOpened != nil {
+			s.cfg.OnOpened(ctx, store)
+		}
 		s.store = store
 		if s.cfg.OnReady != nil {
 			go s.cfg.OnReady(context.WithoutCancel(ctx), store)
@@ -299,14 +311,28 @@ func (s *Service) Create(ctx context.Context, path string) (Status, error) {
 }
 
 // Locate adopts an existing store at path.
+//
+// Closing the store in use, switching the pointer and opening the located
+// store are one step for every other caller: they wait, and then get the
+// located store. Done in pieces, a caller arriving in between would reopen the
+// old store from the old pointer and the service would go on using it. By the
+// time Locate returns, OnOpened has run, so a session's files are already
+// served from the located folder.
 func (s *Service) Locate(ctx context.Context, path string) (Status, error) {
-	s.stopEngineAndCloseStore(ctx)
-	if _, err := memories.Locate(s.cfg.Pointer, path, s.cfg.Reserved); err != nil {
+	s.stopEngine(ctx)
+	s.mu.Lock()
+	if old := s.store; old != nil {
+		s.store = nil
+		_ = old.Close() // waits for a write in progress
+	}
+	_, err := memories.Locate(s.cfg.Pointer, path, s.cfg.Reserved)
+	// When the folder was refused the pointer is unchanged, and this opens the
+	// store that was in use again.
+	s.openLocked(ctx)
+	s.mu.Unlock()
+	if err != nil {
 		return Status{}, err
 	}
-	// Open it now, so whatever recorded paths into the folder it used to be in is
-	// put right before anything asks for a session's files.
-	s.Open(ctx)
 	return s.Status(ctx), nil
 }
 

@@ -40,10 +40,13 @@ func startMemories(ctx context.Context, cfg config.Config, sessions sessionFolde
 		DataDir:     cfg.DataDir,
 		RuntimeRoot: runtimeRoot,
 		Logger:      log,
-		OnReady: func(ctx context.Context, store *memories.Store) {
-			// First: the store may be somewhere else than when the sessions recorded
-			// their folders, because the user moved the folder and pointed the app at it.
+		// Before the store is used: it may be somewhere else than when the sessions
+		// recorded their folders, because the user moved the folder and pointed the
+		// app at it, or located it after a reinstall.
+		OnOpened: func(ctx context.Context, store *memories.Store) {
 			repairSessionFolders(ctx, store, sessions, log)
+		},
+		OnReady: func(ctx context.Context, store *memories.Store) {
 			moveSessionFilesIntoStore(ctx, store, sessions, cfg.DataDir, log)
 		},
 		SessionExists: func(ctx context.Context, id domain.SessionID) bool {
