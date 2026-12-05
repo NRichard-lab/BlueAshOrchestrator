@@ -195,8 +195,8 @@ describe("worker reports", () => {
 	});
 });
 
-describe("opening a report's links and artifacts", () => {
-	it("finds an artifact's entry in its session's artifact folder", () => {
+describe("opening a report's links and memories", () => {
+	it("finds a memory's entry in its session's memory folder", () => {
 		expect(artifactEntry("/Users/x/.ao/data/artifacts/ao-230/review/audit.md", "ao-230")).toBe("review/audit.md");
 		expect(artifactEntry("audit.md", "ao-230")).toBe("audit.md");
 		expect(artifactEntry("./shots/a.png", "ao-230")).toBe("shots/a.png");

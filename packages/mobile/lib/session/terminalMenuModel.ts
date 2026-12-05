@@ -50,7 +50,7 @@ export function terminalMenuSections(state: TerminalMenuState): TerminalMenuSect
 			switchToChatItem(state),
 			{ action: "preview", label: "Preview", subtitle: state.previewReady ? "Ready to open" : undefined, icon: state.previewReady ? "globe.americas.fill" : "globe" },
 			{ action: "files", label: "Files", icon: "doc.text.magnifyingglass" },
-			...(state.artifactCount ? [{ action: "artifacts" as const, label: `Artifacts (${state.artifactCount})`, icon: "doc.text" as const }] : []),
+			...(state.artifactCount ? [{ action: "artifacts" as const, label: `Memories (${state.artifactCount})`, icon: "doc.text" as const }] : []),
 		]
 		: [];
 	const view: TerminalMenuItem[] = state.canZoom

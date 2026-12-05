@@ -39,7 +39,7 @@ describe("parseArtifacts", () => {
 		]);
 	});
 
-	it("drops anything that could leave the artifact directory", () => {
+	it("drops anything that could leave the memory directory", () => {
 		expect(parseArtifacts([
 			{ path: "../secret" },
 			{ path: "/etc/passwd" },
@@ -183,18 +183,18 @@ describe("openOnMachineHint", () => {
 		expect(openOnMachineHint("Server", "linux")).toBe("Open it on Server with “Show\u00a0in\u00a0File\u00a0Manager” in the desktop app.");
 	});
 
-	it("points to the artifact menu when the platform is not known", () => {
-		expect(openOnMachineHint("Studio Mac", "")).toBe("Open it on Studio Mac from the artifact's ⋯ menu in the desktop app.");
+	it("points to the memory menu when the platform is not known", () => {
+		expect(openOnMachineHint("Studio Mac", "")).toBe("Open it on Studio Mac from the memory's ⋯ menu in the desktop app.");
 	});
 
 	it("names no machine for a Cloud session's file", () => {
-		expect(OPEN_CLOUD_FILE_HINT).toBe("Open it from the session's artifacts in the desktop app.");
+		expect(OPEN_CLOUD_FILE_HINT).toBe("Open it from the session's memories in the desktop app.");
 		expect(OPEN_CLOUD_FILE_HINT).not.toMatch(/machine|Finder/);
 	});
 
 	it("says the machine when its name is not known", () => {
 		expect(openOnMachineHint(undefined, "darwin")).toBe("Open it on the machine with “Show\u00a0in\u00a0Finder” in the desktop app.");
-		expect(openOnMachineHint("  ", undefined)).toBe("Open it on the machine from the artifact's ⋯ menu in the desktop app.");
+		expect(openOnMachineHint("  ", undefined)).toBe("Open it on the machine from the memory's ⋯ menu in the desktop app.");
 	});
 });
 
@@ -294,7 +294,7 @@ describe("shownText", () => {
 });
 
 describe("artifactFilePath", () => {
-	it("routes through the artifact prefix so a page's relative links stay in the artifact directory", () => {
+	it("routes through the memory prefix so a page's relative links stay in the memory directory", () => {
 		expect(artifactFilePath("ao-1", "site/my page.html")).toBe("/api/v1/sessions/ao-1/preview/files/__ao_artifacts__/site/my%20page.html");
 	});
 
@@ -347,7 +347,7 @@ describe("artifactMenuActions", () => {
 });
 
 describe("artifactCommentTarget", () => {
-	it("tells the agent which artifact, and quotes the selected text", () => {
+	it("tells the agent which memory, and quotes the selected text", () => {
 		const target = artifactCommentTarget({ path: "plans/plan.md", name: "plan.md" }, "  Leases are kept in memory  ");
 		expect(target).toEqual({ source: "plan.md", path: "plans/plan.md", side: "file", quote: "Leases are kept in memory" });
 		const message = formatFileAnnotationMessage(target, "Persist them instead.");
@@ -364,7 +364,7 @@ describe("artifactCommentTarget", () => {
 });
 
 describe("resolveArtifactAssetPath", () => {
-	it("resolves a document's relative links inside the artifact folder", () => {
+	it("resolves a document's relative links inside the memory folder", () => {
 		expect(resolveArtifactAssetPath("plan.md", "shots/01.png")).toBe("shots/01.png");
 		expect(resolveArtifactAssetPath("docs/plan.md", "./img/a%20b.png?raw=1#top")).toBe("docs/img/a b.png");
 		expect(resolveArtifactAssetPath("docs/plan.md", "../shots/a.png")).toBe("shots/a.png");
@@ -380,7 +380,7 @@ describe("resolveArtifactAssetPath", () => {
 });
 
 describe("artifactFilesPath", () => {
-	it("names the route that serves an HTML artifact with AO's theme written in", () => {
+	it("names the route that serves an HTML memory with AO's theme written in", () => {
 		expect(artifactFilesPath("ao-1", "deck/my page.html")).toBe("/api/v1/sessions/ao-1/artifact-files/deck/my%20page.html");
 		expect(artifactFilesPath("ao-1", "../x.html")).toBeUndefined();
 	});

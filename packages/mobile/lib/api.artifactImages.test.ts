@@ -20,7 +20,7 @@ describe("artifactMarkdownImageSource", () => {
 		expect(source?.headers?.Authorization).toBe("Bearer secret");
 	});
 
-	it("takes an absolute path into this session's artifact folder, as an HTML page does", () => {
+	it("takes an absolute path into this session's memory folder, as an HTML page does", () => {
 		expect(artifactMarkdownImageSource(cfg, "ao-1", "notes/report.md", "/Users/me/.ao/data/artifacts/ao-1/shots/a.png")?.uri).toBe(`${base}/shots/a.png`);
 		expect(artifactMarkdownImageSource(cfg, "ao-1", "report.md", "/Users/me/.ao/data/artifacts/ao-2/a.png")).toBeUndefined();
 		expect(artifactMarkdownImageSource(cfg, "ao-1", "report.md", "../../etc/a.png")).toBeUndefined();

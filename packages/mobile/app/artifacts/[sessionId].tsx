@@ -51,7 +51,7 @@ function SessionArtifactsContent() {
 	const [refreshes, setRefreshes] = useState(0);
 
 	useLayoutEffect(() => {
-		navigation.setOptions({ title: "Artifacts" });
+		navigation.setOptions({ title: "Memories" });
 	}, [navigation]);
 
 	const open = useCallback((artifact: SessionArtifact) => {
@@ -86,11 +86,11 @@ function SessionArtifactsContent() {
 		}
 	}, [reload]);
 
-	if (!hostMatches) return <View style={styles.center}><EmptyState icon={{ ios: "doc.text", android: "description" }} title="These artifacts belong to another machine" message="Open them from that machine's session." action={<Button title="Open board" icon={{ ios: "square.grid.2x2", android: "dashboard" }} onPress={() => router.navigate("/")} />} /></View>;
-	if (unavailable) return <View style={styles.center}><EmptyState icon="cloud" title="Artifacts unavailable" message={unavailable} /></View>;
-	if (!backend && !cloud && connection === "closed") return <View style={styles.center}><EmptyState icon="wifi-off" title="Machine offline" message="Artifacts load once the app reconnects." /></View>;
+	if (!hostMatches) return <View style={styles.center}><EmptyState icon={{ ios: "doc.text", android: "description" }} title="These memories belong to another machine" message="Open them from that machine's session." action={<Button title="Open board" icon={{ ios: "square.grid.2x2", android: "dashboard" }} onPress={() => router.navigate("/")} />} /></View>;
+	if (unavailable) return <View style={styles.center}><EmptyState icon="cloud" title="Memories unavailable" message={unavailable} /></View>;
+	if (!backend && !cloud && connection === "closed") return <View style={styles.center}><EmptyState icon="wifi-off" title="Machine offline" message="Memories load once the app reconnects." /></View>;
 	if (!artifacts && (loading || !backend)) return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;
-	if (!artifacts) return <View style={styles.center}><EmptyState icon="alert-triangle" title="Couldn't load artifacts" message={error} action={<Button title="Try again" icon="refresh-cw" onPress={() => void onRefresh()} />} /></View>;
+	if (!artifacts) return <View style={styles.center}><EmptyState icon="alert-triangle" title="Couldn't load memories" message={error} action={<Button title="Try again" icon="refresh-cw" onPress={() => void onRefresh()} />} /></View>;
 
 	return (
 		<>
@@ -107,7 +107,7 @@ function SessionArtifactsContent() {
 				viewabilityConfig={viewabilityConfig}
 				refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={t.accent} />}
 				ListHeaderComponent={title ? <Text numberOfLines={1} style={styles.caption}>{title}</Text> : null}
-				ListEmptyComponent={<EmptyState icon={{ ios: "doc.text", android: "description" }} title="No artifacts yet" message="Pages and documents the agent writes for this session show up here." />}
+				ListEmptyComponent={<EmptyState icon={{ ios: "doc.text", android: "description" }} title="No memories yet" message="Pages and documents the agent writes for this session show up here." />}
 				renderItem={({ item }) => (
 					<View style={{ width: `${100 / columns}%`, paddingHorizontal: space.xs }}>
 						<ArtifactCard artifact={item} backend={backend} sessionId={sessionId} visible={visiblePaths.has(item.path)} refreshes={refreshes} versionOf={versionOf} onOpen={() => open(item)} onMenu={item.bundle ? undefined : () => openMenu(item, { onOpen: () => open(item), onAsk: () => ask(item), onHistory: () => openHistory(item) })} />
@@ -138,7 +138,7 @@ function ArtifactCard({ artifact, backend, sessionId, visible, refreshes, versio
 		<Pressable
 			accessibilityRole="button"
 			accessibilityLabel={`${artifact.name}, ${meta}`}
-			accessibilityHint="Opens the artifact. Long-press for more actions."
+			accessibilityHint="Opens the memory. Long-press for more actions."
 			accessibilityActions={[{ name: "longpress", label: "More actions" }]}
 			onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === "longpress") onMenu?.(); }}
 			onPress={onOpen}

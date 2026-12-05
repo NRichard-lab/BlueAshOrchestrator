@@ -211,7 +211,7 @@ function ArtifactViewerContent() {
 	// The toolbar beside the title: ⋯, and version history where the file has one.
 	const headerActions = artifact && canShowArtifactHistory(artifact) ? 2 : 1;
 	useLayoutEffect(() => {
-		const title = artifact?.name ?? path.split("/").pop() ?? "Artifact";
+		const title = artifact?.name ?? path.split("/").pop() ?? "Memory";
 		navigation.setOptions({
 			title,
 			// In a gallery of several, the title also says where this page sits.
@@ -222,16 +222,16 @@ function ArtifactViewerContent() {
 	const headerItems = useMemo(() => artifact ? (
 		<Stack.Toolbar placement="right">
 			{canShowArtifactHistory(artifact) ? <Stack.Toolbar.Button icon={toolbarIcon("history")} accessibilityLabel="Version history" onPress={() => openHistory(artifact)} /> : null}
-			<Stack.Toolbar.Button icon={toolbarIcon("more")} accessibilityLabel="Artifact actions" onPress={() => openMenu(artifact, { inViewer: true, onAsk: () => askAbout(), onHistory: () => openHistory(artifact) })} />
+			<Stack.Toolbar.Button icon={toolbarIcon("more")} accessibilityLabel="Memory actions" onPress={() => openMenu(artifact, { inViewer: true, onAsk: () => askAbout(), onHistory: () => openHistory(artifact) })} />
 		</Stack.Toolbar>
 	) : null, [artifact, askAbout, openHistory, openMenu]);
 	const openReview = useCallback(() => {
 		router.push({ pathname: "/files/[sessionId]/review", params: { sessionId, hostId: routeHostId } });
 	}, [routeHostId, router, sessionId]);
 
-	if (!hostMatches) return <View style={styles.center}><EmptyState icon={{ ios: "doc.text", android: "description" }} title="This artifact belongs to another machine" message="Open it from that machine's session." action={<Button title="Open board" icon={{ ios: "square.grid.2x2", android: "dashboard" }} onPress={() => router.navigate("/")} />} /></View>;
-	if (unavailable) return <View style={styles.center}><EmptyState icon="cloud" title="Artifact unavailable" message={unavailable} /></View>;
-	if (!backend && !cloud && connection === "closed") return <View style={styles.center}><EmptyState icon="wifi-off" title="Machine offline" message="The artifact loads once the app reconnects." /></View>;
+	if (!hostMatches) return <View style={styles.center}><EmptyState icon={{ ios: "doc.text", android: "description" }} title="This memory belongs to another machine" message="Open it from that machine's session." action={<Button title="Open board" icon={{ ios: "square.grid.2x2", android: "dashboard" }} onPress={() => router.navigate("/")} />} /></View>;
+	if (unavailable) return <View style={styles.center}><EmptyState icon="cloud" title="Memory unavailable" message={unavailable} /></View>;
+	if (!backend && !cloud && connection === "closed") return <View style={styles.center}><EmptyState icon="wifi-off" title="Machine offline" message="The memory loads once the app reconnects." /></View>;
 	if (!backend || (!artifacts && loading)) return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;
 	if (!artifact || !pages) {
 		// A file the session does not list (a worker report's link): media, a PDF,
@@ -242,7 +242,7 @@ function ArtifactViewerContent() {
 		if (UNLISTED_VIEWERS.has(unlistedKind)) return <ArtifactBody backend={backend} sessionId={sessionId} artifact={unlisted} active versionOf={versionOf} onAsk={() => {}} />;
 		if (UNLISTED_SIZED_VIEWERS.has(unlistedKind)) return <UnlistedSized backend={backend} sessionId={sessionId} artifact={unlisted} versionOf={versionOf} />;
 		const source = backend.webSource(sessionId, currentPath);
-		return source ? <ArtifactWeb backend={backend} source={source} version="" page={/\.html?$/i.test(currentPath) ? { sessionId, path: currentPath } : undefined} /> : <Unavailable title="This artifact can't be opened" message="Its path isn't one the phone can request." />;
+		return source ? <ArtifactWeb backend={backend} source={source} version="" page={/\.html?$/i.test(currentPath) ? { sessionId, path: currentPath } : undefined} /> : <Unavailable title="This memory can't be opened" message="Its path isn't one the phone can request." />;
 	}
 	// The strip shows the session's artifacts when there is more than one. It leaves while a comment is open.
 	const filmstrip = !ask && pages.length > 1;
@@ -461,7 +461,7 @@ function ArtifactBody({ backend, sessionId, artifact, active, versionOf, onAsk }
 	const hint = useOpenOnMachineHint(backend.cloud);
 	const kind = artifactViewKind(artifact);
 	const source = backend.webSource(sessionId, artifact.path);
-	if (!source) return <Unavailable title="This artifact can't be opened" message="Its path isn't one the phone can request." />;
+	if (!source) return <Unavailable title="This memory can't be opened" message="Its path isn't one the phone can request." />;
 	switch (kind) {
 		case "html":
 			return <ArtifactWeb backend={backend} source={source} version={artifact.updatedAt} page={{ sessionId, path: artifact.path }} />;
@@ -545,7 +545,7 @@ function UnlistedSized({ backend, sessionId, artifact, versionOf }: { backend: A
 	if (size?.key !== key) return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;
 	if (size.bytes === undefined) {
 		const source = backend.webSource(sessionId, artifact.path);
-		return source ? <ArtifactWeb backend={backend} source={source} version="" /> : <Unavailable title="This artifact can't be opened" message="Its path isn't one the phone can request." />;
+		return source ? <ArtifactWeb backend={backend} source={source} version="" /> : <Unavailable title="This memory can't be opened" message="Its path isn't one the phone can request." />;
 	}
 	return <ArtifactBody backend={backend} sessionId={sessionId} artifact={{ ...artifact, size: size.bytes }} active versionOf={versionOf} onAsk={() => {}} />;
 }
@@ -644,9 +644,9 @@ function ArtifactWeb({ backend, source, version, page }: {
 						backend.renew();
 						return;
 					}
-					setError(status === 404 ? (backend.cloud ? "This file is no longer in the session's artifacts." : "The worker no longer has this file.") : backend.cloud ? "This artifact didn't load. Retry." : "This artifact didn't load. Retry, or check it on that machine.");
+					setError(status === 404 ? (backend.cloud ? "This file is no longer in the session's memories." : "The worker no longer has this file.") : backend.cloud ? "This memory didn't load. Retry." : "This memory didn't load. Retry, or check it on that machine.");
 				}}
-				onError={(event) => setError(event.nativeEvent.description || "This artifact didn't load.")}
+				onError={(event) => setError(event.nativeEvent.description || "This memory didn't load.")}
 			/>
 			{error ? (
 				<View accessibilityRole="alert" style={styles.webError}>
@@ -720,7 +720,7 @@ function ArtifactText({ backend, sessionId, artifact, kind, versionOf, onAsk }: 
 		if (source) return <LargeArtifact backend={backend} sessionId={sessionId} artifact={artifact} source={source} />;
 	}
 	if (text === undefined) {
-		if (state?.key === key && state.error) return <Unavailable title="Couldn't load the artifact" message={state.error} action={<Button title="Try again" icon="refresh-cw" onPress={() => setAttempt((n) => n + 1)} />} />;
+		if (state?.key === key && state.error) return <Unavailable title="Couldn't load the memory" message={state.error} action={<Button title="Try again" icon="refresh-cw" onPress={() => setAttempt((n) => n + 1)} />} />;
 		return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;
 	}
 	if (looksBinary(text)) return <NoPreview artifact={artifact} cloud={backend.cloud} />;

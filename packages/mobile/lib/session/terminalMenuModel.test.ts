@@ -18,7 +18,7 @@ describe("terminalMenuSections", () => {
 	it("leads with Chat and what the session opens, then the view, then Archive", () => {
 		expect(terminalMenuSections(base).map((section) => section.kind)).toEqual(["session", "view", "close"]);
 		expect(layout({ ...base, artifactCount: 2 })).toEqual([
-			["Switch to Chat", "Preview", "Files", "Artifacts (2)"],
+			["Switch to Chat", "Preview", "Files", "Memories (2)"],
 			["Smaller", "Larger", "Fit width"],
 			["Archive session"],
 		]);

@@ -20,7 +20,7 @@ const artifact = (path: string): SessionArtifact => ({ path, name: path.split("/
 beforeEach(() => request.mockReset());
 
 describe("conversation turns", () => {
-	it("unwraps the daemon's turn artifacts and keeps only created or edited files", async () => {
+	it("unwraps the daemon's turn memories and keeps only created or edited files", async () => {
 		request.mockResolvedValueOnce({ json: async () => ({
 			controller: "ready",
 			latestSequence: 1,
@@ -37,7 +37,7 @@ describe("conversation turns", () => {
 });
 
 describe("turnsTouchArtifacts", () => {
-	it("reads the artifact list only once a turn changed an artifact", () => {
+	it("reads the memory list only once a turn changed a memory", () => {
 		expect(turnsTouchArtifacts([turn({ diff: { files: [file("src/app.ts")] } })], SESSION)).toBe(false);
 		expect(turnsTouchArtifacts([turn({ artifacts: [{ path: "report.md", status: "added" }] })], SESSION)).toBe(true);
 		expect(turnsTouchArtifacts([turn({ diff: { files: [file(`${ROOT}/report.md`)] } })], SESSION)).toBe(true);
@@ -54,7 +54,7 @@ describe("splitTurnArtifacts on the phone", () => {
 		expect(split.files.map((entry) => entry.path)).toEqual(["src/app.ts", `${ROOT}/scratch/log.txt`]);
 	});
 
-	it("shows every changed file while the artifact list is unread", () => {
+	it("shows every changed file while the memory list is unread", () => {
 		const diff = [file(`${ROOT}/report.md`)];
 		expect(splitTurnArtifacts(diff, SESSION, undefined, undefined, [{ path: "report.md", status: "added" }])).toEqual({ artifacts: [], files: diff });
 	});
@@ -64,26 +64,26 @@ describe("turnResults", () => {
 	const diff = { files: [file("src/app.ts", "modified"), file(`${ROOT}/report.md`)] };
 	const source = { sessionId: SESSION, artifacts: [artifact("report.md")] };
 
-	it("moves a listed artifact from the changed files to a tile on a completed turn", () => {
+	it("moves a listed memory from the changed files to a tile on a completed turn", () => {
 		const results = turnResults(turn({ diff }), source);
 		expect(results.artifacts.map(({ artifact: entry }) => entry.path)).toEqual(["report.md"]);
 		expect(results.files.map((entry) => entry.path)).toEqual(["src/app.ts"]);
 	});
 
-	it.each(["running", "queued", "failed", "interrupted", "cancelled", "recovered"] as const)("keeps a %s turn's artifact among its changed files", (state) => {
+	it.each(["running", "queued", "failed", "interrupted", "cancelled", "recovered"] as const)("keeps a %s turn's memory among its changed files", (state) => {
 		const results = turnResults(turn({ state, diff, artifacts: [{ path: "report.md", status: "added" }] }), source);
 		expect(results.artifacts).toEqual([]);
 		expect(results.files.map((entry) => entry.path)).toEqual(["src/app.ts", `${ROOT}/report.md`]);
 	});
 
-	it("finds an artifact renamed after the turn by the path the turn reported", () => {
+	it("finds a memory renamed after the turn by the path the turn reported", () => {
 		const renamed = { ...artifact("final.md"), previousPaths: ["report.md"] };
 		const results = turnResults(turn({ diff }), { sessionId: SESSION, artifacts: [renamed] });
 		expect(results.artifacts.map(({ artifact: entry }) => entry.path)).toEqual(["final.md"]);
 		expect(results.files.map((entry) => entry.path)).toEqual(["src/app.ts"]);
 	});
 
-	it("lists every changed file while the artifact list is unread", () => {
+	it("lists every changed file while the memory list is unread", () => {
 		expect(turnResults(turn({ diff }), null)).toEqual({ artifacts: [], files: diff.files });
 		expect(turnResults(turn({ diff }), { sessionId: SESSION })).toEqual({ artifacts: [], files: diff.files });
 	});

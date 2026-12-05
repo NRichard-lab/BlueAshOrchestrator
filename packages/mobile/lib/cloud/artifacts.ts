@@ -179,13 +179,13 @@ export function cloudArtifactsBackend({ client, orgId, sessionId, root, canChang
 	/** One file's bytes; a refused load asks once for fresh access and tries again with it. */
 	const fetchFile = async (path: string, signal?: AbortSignal): Promise<Response> => {
 		const url = urlOf(path);
-		if (!url) throw new Error("This artifact's path can't be opened.");
+		if (!url) throw new Error("This memory's path can't be opened.");
 		let response = await fetch(url, { signal });
 		if (response.status === 401 || response.status === 403) {
 			const fresh = await cloudArtifactAccess(client, orgId, sessionId, { renew: true });
 			response = await fetch(urlOf(path, fresh.root)!, { signal });
 		}
-		if (response.status === 404) throw new Error("That file is no longer in this session's artifacts.");
+		if (response.status === 404) throw new Error("That file is no longer in this session's memories.");
 		if (!response.ok) throw new Error(`Orchestrator Cloud couldn't send this file (${response.status}).`);
 		return response;
 	};

@@ -91,8 +91,8 @@ function ArtifactVersionContent() {
 		}
 	}, [backend, path, refresh, router, sessionId, version]);
 
-	if (!hostMatches) return <View style={styles.center}><EmptyState icon={{ ios: "doc.text", android: "description" }} title="This artifact belongs to another machine" message="Open it from that machine's session." /></View>;
-	if (!valid) return <View style={styles.center}><EmptyState icon="history" title="This version can't be opened" message="Open it again from the artifact's history." /></View>;
+	if (!hostMatches) return <View style={styles.center}><EmptyState icon={{ ios: "doc.text", android: "description" }} title="This memory belongs to another machine" message="Open it from that machine's session." /></View>;
+	if (!valid) return <View style={styles.center}><EmptyState icon="history" title="This version can't be opened" message="Open it again from the memory's history." /></View>;
 	if (unavailable) return <View style={styles.center}><EmptyState icon="cloud" title="This version is unavailable" message={unavailable} /></View>;
 	if (!loaded && loadError) return <View style={styles.center}><EmptyState icon="alert-triangle" title="Couldn't load this version" message={loadError} action={<Button title="Try again" icon="refresh-cw" onPress={() => setAttempt((n) => n + 1)} />} /></View>;
 	if (!loaded) return <View style={styles.center}><ActivityIndicator color={t.accent} /></View>;

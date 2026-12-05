@@ -18,7 +18,7 @@ const LABELS: Record<ArtifactMenuAction, string> = {
 	ask: "Ask the agent",
 	copy: "Copy contents",
 	history: "Version history",
-	delete: "Delete artifact",
+	delete: "Delete memory",
 };
 
 const GLYPHS: Record<ArtifactMenuAction, FeatherIconName> = {
@@ -37,7 +37,7 @@ const AFTER_CLOSE_MS = 180;
 type OpenMenu = { artifact: SessionArtifact; actions: ArtifactMenuAction[]; run: (action: ArtifactMenuAction) => void };
 
 /**
- * Open, the public link, Copy, History and Delete for one session's artifacts, shared by the gallery's
+ * Open, the public link, Copy, History and Delete for one session's memories, shared by the gallery's
  * long-press menu and the viewer's header menu. iOS shows a native action
  * sheet. Android shows `menu`, an in-app list like the worker row's options:
  * an Android alert holds at most three buttons. A published file's menu shows
@@ -57,7 +57,7 @@ export function useArtifactActions(sessionId: string, backend: ArtifactsBackend 
 			haptics.success();
 		} catch (cause) {
 			haptics.error();
-			Alert.alert("Couldn't copy the artifact", userFacingError(cause));
+			Alert.alert("Couldn't copy the memory", userFacingError(cause));
 		}
 	}, [backend, sessionId]);
 
@@ -81,7 +81,7 @@ export function useArtifactActions(sessionId: string, backend: ArtifactsBackend 
 
 	const confirmDelete = useCallback((artifact: SessionArtifact) => {
 		haptics.warning();
-		Alert.alert("Delete artifact?", `This permanently deletes ${artifact.name} from this session's artifacts folder.`, [
+		Alert.alert("Delete memory?", `This permanently deletes ${artifact.name} from this session's memory folder.`, [
 			{ text: "Cancel", style: "cancel" },
 			{
 				text: "Delete",
@@ -96,7 +96,7 @@ export function useArtifactActions(sessionId: string, backend: ArtifactsBackend 
 						})
 						.catch((cause) => {
 							haptics.error();
-							Alert.alert("Couldn't delete the artifact", userFacingError(cause));
+							Alert.alert("Couldn't delete the memory", userFacingError(cause));
 						});
 				},
 			},
@@ -144,7 +144,7 @@ export function useArtifactActions(sessionId: string, backend: ArtifactsBackend 
 	return { copy, confirmDelete, openMenu, menu };
 }
 
-/** Android's artifact menu, styled like the worker row's options. */
+/** Android's memory menu, styled like the worker row's options. */
 function ArtifactActionModal({ menu, onClose }: { menu: OpenMenu; onClose(): void }) {
 	const t = useTheme();
 	const styles = useThemedStyles(makeStyles);
@@ -156,7 +156,7 @@ function ArtifactActionModal({ menu, onClose }: { menu: OpenMenu; onClose(): voi
 	return (
 		<Modal transparent visible animationType="fade" onRequestClose={onClose}>
 			<View style={styles.scrim}>
-				<Pressable accessibilityLabel="Dismiss artifact actions" onPress={onClose} style={StyleSheet.absoluteFill} />
+				<Pressable accessibilityLabel="Dismiss memory actions" onPress={onClose} style={StyleSheet.absoluteFill} />
 				<View accessibilityViewIsModal style={styles.menu}>
 					<Text numberOfLines={2} style={styles.title}>{menu.artifact.name}</Text>
 					{menu.artifact.shareUrl ? <Text numberOfLines={2} selectable style={styles.link}>{menu.artifact.shareUrl}</Text> : null}
@@ -180,7 +180,7 @@ function ArtifactActionModal({ menu, onClose }: { menu: OpenMenu; onClose(): voi
 					</View>
 					<Pressable
 						accessibilityRole="button"
-						accessibilityLabel="Cancel artifact actions"
+						accessibilityLabel="Cancel memory actions"
 						onPress={onClose}
 						style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
 					>

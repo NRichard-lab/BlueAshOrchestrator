@@ -472,7 +472,7 @@ describe("mobile Chat API boundaries", () => {
 		expect(mobileReachablePreviewURL("file:///tmp/demo.html", "ao.test")).toBeUndefined();
 	});
 
-	it("loads artifact previews through the authenticated configured host, including TLS tunnels", async () => {
+	it("loads memory previews through the authenticated configured host, including TLS tunnels", async () => {
 		vi.mocked(fetch).mockResolvedValueOnce(response({ entry: "pages/test page.html", source: "artifact", previewUrl: "http://ao-preview-artifact.obzg6ztjnrss2my.localhost:3002/pages/test%20page.html" }));
 		expect(await getPreview({ ...cfg, host: "ao.example.com", httpPort: "443", secure: true }, "w-1")).toEqual({
 			entry: "pages/test page.html",

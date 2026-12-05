@@ -1,5 +1,5 @@
 /**
- * A session's artifacts: the files an agent leaves in the session's own
+ * A session's memories: the files an agent leaves in the session's own
  * artifact directory, outside the git workspace. Mirrors the desktop's
  * Artifacts inspector (frontend SessionArtifactsView) for the phone.
  */
@@ -21,7 +21,7 @@ export type SessionArtifact = {
 	updatedAt: string;
 	/** The file's public link, when someone published it from the desktop's Share. */
 	shareUrl?: string;
-	/** Set on a file the agent registered with `ao artifact add`. */
+	/** Set on a file the agent registered with `ao memory add`. */
 	registered?: boolean;
 	/** The paths the artifact had before it was renamed, so a turn that reported an old one still finds it. */
 	previousPaths?: string[];
@@ -287,7 +287,7 @@ export function machineFileManagerName(platform: string | undefined): string | u
 }
 
 /** Where a Cloud session's file the phone cannot show can be opened: there is no machine to name. */
-export const OPEN_CLOUD_FILE_HINT = "Open it from the session's artifacts in the desktop app.";
+export const OPEN_CLOUD_FILE_HINT = "Open it from the session's memories in the desktop app.";
 
 /**
  * Where a file the phone cannot show can be opened: on the machine, from the
@@ -300,7 +300,7 @@ export function openOnMachineHint(machineName: string | undefined, platform: str
 	const label = `Show in ${fileManager ?? ""}`.replace(/ /g, "\u00a0");
 	return fileManager
 		? `Open it on ${machine} with “${label}” in the desktop app.`
-		: `Open it on ${machine} from the artifact's ⋯ menu in the desktop app.`;
+		: `Open it on ${machine} from the memory's ⋯ menu in the desktop app.`;
 }
 
 /**

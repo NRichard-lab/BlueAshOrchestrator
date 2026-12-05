@@ -23,9 +23,9 @@ describe("conversationMenuGroups", () => {
 	});
 
 	// Only these seven, each in its group, on both platforms.
-	it("offers Terminal, Preview, Artifacts, Pin, PR Review, Compact and Archive in four groups", () => {
+	it("offers Terminal, Preview, Memories, Pin, PR Review, Compact and Archive in four groups", () => {
 		expect(layout({ ...base, artifactCount: 2, hasPullRequest: true })).toEqual([
-			["Open", ["Shell", "Preview", "Artifacts"]],
+			["Open", ["Shell", "Preview", "Memories"]],
 			["Worker", ["Pin", "PR Review"]],
 			["Context", ["Compact"]],
 			["Session", ["Archive"]],
@@ -40,14 +40,14 @@ describe("conversationMenuGroups", () => {
 	});
 
 	// On an empty session both led to an empty page.
-	it("offers Artifacts and PR Review only once there is something to open", () => {
+	it("offers Memories and PR Review only once there is something to open", () => {
 		expect(layout(base)).toEqual([
 			["Open", ["Shell", "Preview"]],
 			["Worker", ["Pin"]],
 			["Context", ["Compact"]],
 			["Session", ["Archive"]],
 		]);
-		expect(layout({ ...base, artifactCount: 0 })[0][1]).not.toContain("Artifacts");
+		expect(layout({ ...base, artifactCount: 0 })[0][1]).not.toContain("Memories");
 	});
 
 	// Only where the agent can carry the conversation on in Terminal UI, and
@@ -86,7 +86,7 @@ describe("conversationMenuGroups", () => {
 		expect(conversationMenuGroups({ ...base, turnInFlight: true })[2].items[0].disabled).toBe(true);
 	});
 
-	it("counts the artifacts under their label", () => {
+	it("counts the memories under their label", () => {
 		expect(conversationMenuGroups({ ...base, artifactCount: 3 })[0].items[2]).toMatchObject({ action: "artifacts", subtitle: "3 files" });
 		expect(conversationMenuGroups({ ...base, artifactCount: 1 })[0].items[2].subtitle).toBe("1 file");
 	});

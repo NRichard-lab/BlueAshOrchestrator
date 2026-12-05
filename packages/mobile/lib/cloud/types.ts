@@ -319,7 +319,7 @@ export type CloudWorkspaceRevision = {
 
 // ---- Artifacts (the control plane's artifact_handlers.go)
 
-/** `registered`: the agent listed it as a deliverable (`ao artifact add`), which decides what the gallery shows. */
+/** `registered`: the agent listed it as a deliverable (`ao memory add`), which decides what the gallery shows. */
 export type CloudArtifact = { path: string; name: string; kind: "html" | "markdown" | "file"; contentType?: string; size: number; sha256?: string; updatedAt: string; registered?: boolean };
 
 /**
