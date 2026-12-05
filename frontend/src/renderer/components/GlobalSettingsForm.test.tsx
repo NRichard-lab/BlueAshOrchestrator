@@ -118,7 +118,13 @@ vi.mock("../lib/platform", async (importOriginal) => {
 
 vi.mock("../lib/bridge", () => ({
 	aoBridge: {
-		app: { getVersion, openExternal },
+		app: {
+			getVersion,
+			openExternal,
+			// The Storage section reads where state lives as soon as it mounts.
+			getStorageLocations: async () => ({ dataDir: "", electronDir: "", workspaceDir: "", installDir: "", source: "default" as const, restartRequired: false }),
+			setStorageLocation: async () => { throw new Error("not used"); },
+		},
 		triage: { launch: triageLaunch },
 		clipboard: { writeText },
 		daemon: { getStatus: getDaemonStatus },
