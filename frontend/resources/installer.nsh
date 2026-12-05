@@ -212,6 +212,8 @@ Var pid
       ${NSD_OnClick} $0 baMemoriesBrowse
       ${NSD_CreateLabel} 0 78u 100% 24u ""
       Pop $baMemNote
+      ${NSD_CreateLabel} 0 106u 100% 26u "Finding memories by words works right away. Finding them by meaning is an optional extra you set up later in Settings > Memories: it downloads about 2 GB and needs Python 3.11 or newer and an internet connection."
+      Pop $0
       Call baMemoriesDescribe
       ${NSD_OnChange} $baMemPathField baMemoriesChanged
       nsDialogs::Show
