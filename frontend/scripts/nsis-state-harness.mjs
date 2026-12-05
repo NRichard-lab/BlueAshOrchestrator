@@ -535,3 +535,6 @@ if (process.argv[1]?.endsWith("nsis-state-harness.mjs")) {
 		process.exit(r.passed ? 0 : 1);
 	}).catch((e) => { process.stderr.write(`${e.stack}\n`); process.exit(1); });
 }
+
+// Shared with nsis-memories-harness.mjs.
+export { exec, ps, psJson, sha256, manifest, under, lower, processes, installKeys, uninstallKeys, hostSnapshot, hostChanges, shortcuts };
