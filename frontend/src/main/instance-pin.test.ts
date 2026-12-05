@@ -64,6 +64,7 @@ describe("applyTestInstancePin", () => {
 		expect(env.AO_PORT).toBe("41234");
 		expect(env.AO_SKIP_PROTOCOL_REGISTRATION).toBe("1");
 		expect(env.AO_TELEMETRY_REMOTE).toBe("off");
+		expect(env.AO_MEMORIES_DIR_NAME).toBe("AO Update Test updt1a");
 	});
 
 	it("refuses to start a test build without a valid pin, leaving env untouched", () => {

@@ -11,6 +11,8 @@
 //
 // Production builds never set it, and every value below is unchanged when it is unset.
 
+import brands from "../src/shared/brands.json";
+
 export type TestIdentity = {
 	id: string;
 	/** packaged binary name (no .exe); NSIS kills running processes by this name */
@@ -28,7 +30,11 @@ export type TestIdentity = {
 };
 
 const ID = /^[a-z][a-z0-9]{3,11}$/;
-const PRODUCTION_NAMES = ["agent-orchestrator", "dev.agent-orchestrator.desktop", "orchestrator.inc"];
+// Every identity an installed product can have, for every brand profile: NSIS closes apps by
+// executable name and finds a previous install through the appId.
+const PRODUCTION_NAMES = Object.values(brands).flatMap((brand) =>
+	[brand.executableName, brand.appId, brand.displayName, brand.packagerName, brand.updaterCacheDirName].map((name) => name.toLowerCase()),
+);
 
 export function resolveTestIdentity(env: NodeJS.ProcessEnv): TestIdentity | undefined {
 	const id = env.AO_TEST_IDENTITY?.trim();
@@ -48,8 +54,8 @@ export function resolveTestIdentity(env: NodeJS.ProcessEnv): TestIdentity | unde
 		installerArtifactName: `AO Update Test ${id} Setup \${version}.\${ext}`,
 		updaterCacheDirName: `ao-test-${id}-updater`,
 	};
-	for (const value of [identity.executableName, identity.appId, identity.productName]) {
-		if (PRODUCTION_NAMES.some((name) => value.toLowerCase() === name)) {
+	for (const value of [identity.executableName, identity.appId, identity.productName, identity.packagerName, identity.updaterCacheDirName]) {
+		if (PRODUCTION_NAMES.includes(value.toLowerCase())) {
 			throw new Error(`test identity collides with a production name: ${value}`);
 		}
 	}

@@ -71,7 +71,7 @@ function renderWithQuery(ui: ReactNode, queryClient = new QueryClient({ defaultO
 
 function scrollContainer(): HTMLElement {
 	const element = document.querySelector(".board-scrollbar");
-	if (!(element instanceof HTMLElement)) throw new Error("expected artifact scroll container");
+	if (!(element instanceof HTMLElement)) throw new Error("expected memory scroll container");
 	return element;
 }
 
@@ -170,7 +170,7 @@ describe("ArtifactFileView", () => {
 		expect(screen.getByLabelText("clip.mp4")).toBeInTheDocument();
 	});
 
-	it("fetches a local artifact through the explicit loopback artifact API and renders its content", async () => {
+	it("fetches a local memory through the explicit loopback memory API and renders its content", async () => {
 		fetchMock.mockResolvedValue(new Response("hello world", { status: 200 }));
 
 		renderWithQuery(<ArtifactFileView artifactName="notes.txt" path="notes.txt" rawUrl={RAW_URL} sessionId="sess-1" />);
@@ -181,7 +181,7 @@ describe("ArtifactFileView", () => {
 		expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:3001/api/v1/sessions/sess-1/preview/files/notes.txt?source=artifact&raw=true");
 	});
 
-	it("opens a .md artifact already rendered, not as raw markdown source", async () => {
+	it("opens a .md memory already rendered, not as raw markdown source", async () => {
 		fetchMock.mockResolvedValue(new Response("# Notes\n\nhello", { status: 200 }));
 		const rawUrl = "http://ao-preview-artifact.abc123.localhost:3001/notes.md?raw=true";
 
@@ -193,7 +193,7 @@ describe("ArtifactFileView", () => {
 		expect(screen.queryByText(/^# Notes/)).not.toBeInTheDocument();
 	});
 
-	it("encodes nested artifact paths without treating their characters as URL delimiters", async () => {
+	it("encodes nested memory paths without treating their characters as URL delimiters", async () => {
 		fetchMock.mockResolvedValue(new Response("content", { status: 200 }));
 		const rawUrl = "http://ao-preview-artifact.abc123.localhost:3001/sub%20dir/report.txt?raw=true";
 
@@ -213,13 +213,13 @@ describe("ArtifactFileView", () => {
 		expect(fetchMock).toHaveBeenCalledWith(rawUrl);
 	});
 
-	it.each(["../secret.txt", "sub/../../secret.txt", "/secret.txt", "sub\\secret.txt"])("rejects an invalid local artifact path before making a request: %s", async (path) => {
+	it.each(["../secret.txt", "sub/../../secret.txt", "/secret.txt", "sub\\secret.txt"])("rejects an invalid local memory path before making a request: %s", async (path) => {
 		renderWithQuery(<ArtifactFileView artifactName="secret.txt" path={path} rawUrl={RAW_URL} sessionId="sess-1" />);
 		await screen.findByRole("button", { name: "Retry" });
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("marks binary artifacts as binary instead of decoding them as text", async () => {
+	it("marks binary memories as binary instead of decoding them as text", async () => {
 		fetchMock.mockResolvedValue(new Response("prefix\0suffix", { status: 200 }));
 
 		renderWithQuery(<ArtifactFileView artifactName="data.bin" path="data.bin" rawUrl={RAW_URL} sessionId="sess-1" />);
@@ -229,7 +229,7 @@ describe("ArtifactFileView", () => {
 		expect(document.querySelector("code")).toHaveTextContent("");
 	});
 
-	it("bounds oversized artifact reads and marks the content truncated", async () => {
+	it("bounds oversized memory reads and marks the content truncated", async () => {
 		fetchMock.mockResolvedValue(new Response("a".repeat(256 * 1024 + 1), { status: 200 }));
 
 		renderWithQuery(<ArtifactFileView artifactName="large.txt" path="large.txt" rawUrl={RAW_URL} sessionId="sess-1" />);
@@ -239,7 +239,7 @@ describe("ArtifactFileView", () => {
 		expect(screen.getByTestId("artifact-size")).toHaveTextContent(String(256 * 1024 + 1));
 	});
 
-	it("shows one view of a markdown artifact, with no file/rendered switch", async () => {
+	it("shows one view of a markdown memory, with no file/rendered switch", async () => {
 		fetchMock.mockResolvedValue(new Response("# Notes\n\nhello", { status: 200 }));
 
 		renderWithQuery(<ArtifactFileView artifactName="notes.md" path="notes.md" rawUrl={RAW_URL} sessionId="sess-1" />);
@@ -250,7 +250,7 @@ describe("ArtifactFileView", () => {
 		expect(screen.getByRole("button", { name: "Edit file" })).toBeInTheDocument();
 	});
 
-	it("edits a markdown artifact in place and saves it against the loaded content's fingerprint", async () => {
+	it("edits a markdown memory in place and saves it against the loaded content's fingerprint", async () => {
 		const original = "# Notes\n\nhello";
 		fetchMock.mockResolvedValue(new Response(original, { status: 200 }));
 		putMock.mockResolvedValue({ data: { fileFingerprint: "next", path: "notes.md", size: 17 } });
@@ -278,7 +278,7 @@ describe("ArtifactFileView", () => {
 		expect(screen.queryByRole("textbox", { name: "Markdown source" })).not.toBeInTheDocument();
 	});
 
-	it("does not offer editing for a read-only artifact", async () => {
+	it("does not offer editing for a read-only memory", async () => {
 		fetchMock.mockResolvedValue(new Response("content", { status: 200 }));
 
 		renderWithQuery(<ArtifactFileView artifactName="notes.txt" path="notes.txt" rawUrl={RAW_URL} readOnly sessionId="sess-1" />);
@@ -287,7 +287,7 @@ describe("ArtifactFileView", () => {
 		expect(screen.queryByRole("button", { name: "Edit file" })).not.toBeInTheDocument();
 	});
 
-	it("does not offer editing for a truncated artifact", async () => {
+	it("does not offer editing for a truncated memory", async () => {
 		fetchMock.mockResolvedValue(new Response("a".repeat(256 * 1024 + 1), { status: 200 }));
 
 		renderWithQuery(<ArtifactFileView artifactName="large.txt" path="large.txt" rawUrl={RAW_URL} sessionId="sess-1" />);
@@ -296,7 +296,7 @@ describe("ArtifactFileView", () => {
 		expect(screen.queryByRole("button", { name: "Edit file" })).not.toBeInTheDocument();
 	});
 
-	it("opens the feedback composer on text selected in the rendered artifact and sends it with the selection", async () => {
+	it("opens the feedback composer on text selected in the rendered memory and sends it with the selection", async () => {
 		fetchMock.mockResolvedValue(new Response("# Plan\n\nCache the session list.", { status: 200 }));
 		postMock.mockResolvedValue({ data: { status: "ok" } });
 		vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 200, 120, 16));
@@ -322,7 +322,7 @@ describe("ArtifactFileView", () => {
 		expect(message).toContain("- Path: plan.md");
 	});
 
-	it("copies text selected in the rendered artifact with the copy shortcut while the composer has focus", async () => {
+	it("copies text selected in the rendered memory with the copy shortcut while the composer has focus", async () => {
 		fetchMock.mockResolvedValue(new Response("# Plan\n\nCache the session list.", { status: 200 }));
 		vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 200, 120, 16));
 		const writeText = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
@@ -349,7 +349,7 @@ describe("ArtifactFileView", () => {
 		expect(writeText).toHaveBeenCalledWith("Cache the session list.");
 	});
 
-	it("copies a fenced code block in a rendered markdown artifact", async () => {
+	it("copies a fenced code block in a rendered markdown memory", async () => {
 		fetchMock.mockResolvedValue(new Response("# Setup\n\n```sh\nnpm install\n```", { status: 200 }));
 		const writeText = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
 
@@ -385,7 +385,7 @@ describe("ArtifactFileView", () => {
 		renderWithQuery(<ArtifactFileView artifactName="notes.txt" path="notes.txt" rawUrl={RAW_URL} sessionId="sess-1" />);
 
 		await waitFor(() => expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument());
-		expect(screen.getByText("Unable to load artifact file")).toBeInTheDocument();
+		expect(screen.getByText("Unable to load memory file")).toBeInTheDocument();
 	});
 
 	it("shows a retry option when no rawUrl is available", async () => {
@@ -402,13 +402,13 @@ describe("ArtifactFileView", () => {
 		renderWithQuery(<ArtifactFileView artifactName="notes.txt" feedbackRequestKey={1} path="notes.txt" rawUrl={RAW_URL} sessionId="sess-1" />);
 
 		const textbox = await screen.findByRole("textbox", { name: /Feedback for notes\.txt/ });
-		await userEvent.type(textbox, "Please tighten this artifact.");
+		await userEvent.type(textbox, "Please tighten this memory.");
 		await userEvent.click(screen.getByRole("button", { name: "Send feedback" }));
 
 		await waitFor(() =>
 			expect(postMock).toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/send", {
 				params: { path: { sessionId: "sess-1" } },
-				body: { message: expect.stringContaining("Please tighten this artifact."), userAuthored: true },
+				body: { message: expect.stringContaining("Please tighten this memory."), userAuthored: true },
 			}),
 		);
 		expect(postMock).toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/send", {
@@ -417,7 +417,7 @@ describe("ArtifactFileView", () => {
 		});
 	});
 
-	it("sends artifact feedback for a remote session to that host's daemon, not the local one", async () => {
+	it("sends memory feedback for a remote session to that host's daemon, not the local one", async () => {
 		fetchMock.mockResolvedValue(new Response("content", { status: 200 }));
 		remotePostMock.mockResolvedValue({ data: { status: "ok" } });
 
@@ -431,7 +431,7 @@ describe("ArtifactFileView", () => {
 		expect(postMock).not.toHaveBeenCalled();
 	});
 
-	it("resolves a markdown artifact's sibling image against the artifact origin, not the workspace", async () => {
+	it("resolves a markdown memory's sibling image against the memory origin, not the workspace", async () => {
 		fetchMock.mockResolvedValue(new Response("# Report\n\n![chart](chart.png)", { status: 200 }));
 		const rawUrl = "http://ao-preview-artifact.abc123.localhost:3001/sub/report.md?raw=true";
 
@@ -478,7 +478,7 @@ describe("ArtifactFileView", () => {
 		expect(message).toContain("- Path: report.pdf");
 	});
 
-	it("opens a CSV artifact as a table that sorts by a clicked column", async () => {
+	it("opens a CSV memory as a table that sorts by a clicked column", async () => {
 		fetchMock.mockResolvedValue(new Response("name,count\nbeta,10\nalpha,9\n", { status: 200 }));
 
 		renderWithQuery(<ArtifactFileView artifactName="usage.csv" path="usage.csv" rawUrl={RAW_URL} sessionId="sess-1" />);
@@ -498,7 +498,7 @@ describe("ArtifactFileView", () => {
 		expect(count).toHaveAttribute("aria-sort", "none");
 	});
 
-	it("sends feedback on a table cell selected in a CSV artifact", async () => {
+	it("sends feedback on a table cell selected in a CSV memory", async () => {
 		fetchMock.mockResolvedValue(new Response("name,count\nalpha,9\n", { status: 200 }));
 		postMock.mockResolvedValue({ data: { status: "ok" } });
 		vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 200, 120, 16));
@@ -520,7 +520,7 @@ describe("ArtifactFileView", () => {
 		expect(postMock.mock.calls[0][1].body.message as string).toContain("- Selected text: alpha");
 	});
 
-	it("opens a Mermaid artifact as its diagram", async () => {
+	it("opens a Mermaid memory as its diagram", async () => {
 		fetchMock.mockResolvedValue(new Response("graph TD\n  A-->B\n", { status: 200 }));
 
 		renderWithQuery(<ArtifactFileView artifactName="flow.mmd" path="flow.mmd" rawUrl={RAW_URL} sessionId="sess-1" />);

@@ -2208,7 +2208,7 @@ describe("useBrowserView", () => {
 		expect(bridge.clear).not.toHaveBeenCalled();
 	});
 
-	it("reopens an available artifact after daemon termination destroys its native target", async () => {
+	it("reopens an available memory after daemon termination destroys its native target", async () => {
 		const bridge = setupBridge();
 		const { rerender } = renderHook(
 			({ sessionEnded }) => useBrowserView({
@@ -2224,7 +2224,7 @@ describe("useBrowserView", () => {
 		expect(bridge.destroy).not.toHaveBeenCalled();
 	});
 
-	it("preserves manual navigation when revisiting an already-ended artifact session", async () => {
+	it("preserves manual navigation when revisiting an already-ended memory session", async () => {
 		const bridge = setupBridge();
 		const options = {
 			sessionId: "sess-1", active: true, poppedOut: false, terminated: false, sessionEnded: true,

@@ -215,7 +215,7 @@ async function saveRenderAsArtifact(render: RenderRef): Promise<string> {
 		params: { path: { sessionId, renderId: render.id } },
 		body: { title: render.title },
 	});
-	if (!data) throw apiErrorException(error, "save render as artifact failed");
+	if (!data) throw apiErrorException(error, "save render as memory failed");
 	return data.name;
 }
 
@@ -322,7 +322,7 @@ export function RenderFrame(props: { render: RenderRef } | { artifact: ArtifactR
 		saveRenderAsArtifact(target)
 			.then((name) => useUiStore.getState().showGlobalToast(t("chat.render.savedAsArtifact", { name })))
 			.catch((error: unknown) => {
-				console.error("save render as artifact", error);
+				console.error("save render as memory", error);
 				useUiStore.getState().showGlobalToast(t("chat.render.saveArtifactError"), undefined, "error");
 			})
 			.finally(() => setSavingArtifact(false));

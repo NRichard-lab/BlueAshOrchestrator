@@ -81,5 +81,8 @@ export function applyTestInstancePin(input: {
 	input.env.AO_PORT = String(parsed.pin.port);
 	input.env.AO_SKIP_PROTOCOL_REGISTRATION = "1";
 	input.env.AO_TELEMETRY_REMOTE = parsed.pin.telemetryRemote;
+	// The Memories store has its own per-user pointer and default folder, named after the product.
+	// A test build uses the test product's name (the one its installer uses), never the real one.
+	input.env.AO_MEMORIES_DIR_NAME = `AO Update Test ${input.buildIdentity}`;
 	return null;
 }

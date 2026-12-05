@@ -13,7 +13,7 @@ import (
 )
 
 // maxListedRootFiles bounds how many unregistered root files one
-// ao artifact add names; the rest are counted.
+// ao memory keep names; the rest are counted.
 const maxListedRootFiles = 5
 
 type artifactRegisterRequest struct {
@@ -28,28 +28,38 @@ type artifactRegisterResponse struct {
 
 func newArtifactCommand(ctx *commandContext) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "artifact",
-		Short: "Manage this session's artifacts",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+		Use:    "artifact",
+		Short:  "Renamed: use ao memory keep",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE:   func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(&cobra.Command{
-		Use:   "add <path>...",
-		Short: "Register files in the artifact directory as deliverables",
-		Long: "Register files or bundle directories in this session's artifact directory as\n" +
-			"its deliverables. Only registered files are listed as artifacts. Other files\n" +
-			"stay in the directory, so links between them keep working.\n\n" +
-			"A path is absolute, or relative to the artifact directory. Run this once per\n" +
-			"path, not after every edit. A file renamed or moved inside the directory stays\n" +
-			"registered; a copy is a new file.",
-		Example: `  ao artifact add report.html
-  ao artifact add brand.html icons/app.icon`,
+	cmd.AddCommand(newMemoryKeepCommand(ctx, "add"))
+	return cmd
+}
+
+// newMemoryKeepCommand is `ao memory keep`: it marks files in the session's
+// folder as the session's deliverables. The folder is the session's memory, so
+// a kept file outlives the session. use is "keep", or "add" for the old
+// `ao artifact add` spelling.
+func newMemoryKeepCommand(ctx *commandContext, use string) *cobra.Command {
+	return &cobra.Command{
+		Use:   use + " <path>...",
+		Short: "Mark files in this session's memory folder as its deliverables",
+		Long: "Mark files or bundle directories in this session's memory folder as its\n" +
+			"deliverables. Only kept files are listed as the session's memories. Other files\n" +
+			"stay in the folder, so links between them keep working. The folder is in the\n" +
+			"user's Memories store, so what is in it outlives the session.\n\n" +
+			"A path is absolute, or relative to the session's memory folder. Run this once per\n" +
+			"path, not after every edit. A file renamed or moved inside the folder stays\n" +
+			"kept; a copy is a new file. To keep a file from anywhere else, use ao memory add.",
+		Example: `  ao memory keep report.html
+  ao memory keep brand.html icons/app.icon`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return ctx.artifactAdd(cmd.Context(), cmd.OutOrStdout(), args)
 		},
-	})
-	return cmd
+	}
 }
 
 func (c *commandContext) artifactAdd(ctx context.Context, out io.Writer, paths []string) error {
@@ -75,13 +85,13 @@ func (c *commandContext) artifactAdd(ctx context.Context, out io.Writer, paths [
 // left unregistered do not appear as artifacts, and nothing else says so.
 func artifactAddSummary(r artifactRegisterResponse) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Registered %s.\n", strings.Join(r.Registered, ", "))
+	fmt.Fprintf(&b, "Kept %s.\n", strings.Join(r.Registered, ", "))
 	if r.OtherFiles > 0 {
 		noun := "files stay"
 		if r.OtherFiles == 1 {
 			noun = "file stays"
 		}
-		fmt.Fprintf(&b, "%d other %s in the folder but won't be listed as artifacts.\n", r.OtherFiles, noun)
+		fmt.Fprintf(&b, "%d other %s in the folder but won't be listed as this session's memories.\n", r.OtherFiles, noun)
 	}
 	if len(r.OtherRootFiles) > 0 {
 		shown := r.OtherRootFiles[:min(len(r.OtherRootFiles), maxListedRootFiles)]
@@ -89,7 +99,7 @@ func artifactAddSummary(r artifactRegisterResponse) string {
 		if extra := len(r.OtherRootFiles) - len(shown); extra > 0 {
 			names = fmt.Sprintf("%s and %d more", names, extra)
 		}
-		fmt.Fprintf(&b, "Not listed at the folder root: %s. Run ao artifact add on any that are deliverables.\n", names)
+		fmt.Fprintf(&b, "Not listed at the folder root: %s. Run ao memory keep on any that are deliverables.\n", names)
 	}
 	return b.String()
 }

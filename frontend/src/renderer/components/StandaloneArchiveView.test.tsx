@@ -319,7 +319,7 @@ describe("archived session delete", () => {
 
 		await userEvent.click(screen.getByRole("button", { name: "Delete archived ad hoc permanently" }));
 		const dialog = await screen.findByRole("dialog", { name: "Delete this session permanently?" });
-		expect(dialog).toHaveTextContent("Its conversation, attachments and artifacts are deleted for good.");
+		expect(dialog).toHaveTextContent("Its conversation and attachments are deleted for good.");
 		expect(dialog).not.toHaveTextContent("worktree");
 		expect(deleteMock).not.toHaveBeenCalled();
 		await userEvent.click(within(dialog).getByRole("button", { name: "Confirm, delete session permanently" }));

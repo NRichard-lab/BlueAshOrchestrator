@@ -1941,7 +1941,7 @@ describe("shell session deep links", () => {
 		});
 	});
 
-	it("opens an artifact link in the destination session", async () => {
+	it("opens a memory link in the destination session", async () => {
 		await renderShellWithReadyDaemon();
 		const openSpy = vi.spyOn(useUiStore.getState(), "requestWorkspaceFileOpen").mockImplementation(() => {});
 		emitSessionDeepLink("ao-app://sessions/proj-1/sess-1/artifacts/report.md");

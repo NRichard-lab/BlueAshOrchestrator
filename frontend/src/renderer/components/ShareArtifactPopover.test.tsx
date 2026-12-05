@@ -299,7 +299,7 @@ describe("ShareArtifactButton on a cloud session's file", () => {
 		expect(publishSpy).not.toHaveBeenCalled();
 	});
 
-	it("closes when a click lands in an artifact preview's frame", async () => {
+	it("closes when a click lands in a memory preview's frame", async () => {
 		stub({ ...inspection, shareId: SHARE_ID }, { ...links, shares: [share] });
 		await openPopover(cloudFile, "report.html", "Published");
 		await screen.findByRole("dialog");
@@ -313,7 +313,7 @@ describe("ShareArtifactButton on a cloud session's file", () => {
 		frame.remove();
 	});
 
-	it("stays open from the artifact menu when the closing menu takes focus back, and closes on a click outside", async () => {
+	it("stays open from the memory menu when the closing menu takes focus back, and closes on a click outside", async () => {
 		stub({ ...inspection, shareId: SHARE_ID }, { ...links, shares: [share] });
 		const onOpenChange = vi.fn();
 		await openMenuPanel(cloudFile, "publish", onOpenChange);
@@ -327,7 +327,7 @@ describe("ShareArtifactButton on a cloud session's file", () => {
 		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 	});
 
-	it("closes from the artifact menu once focus moves away after it opened", async () => {
+	it("closes from the memory menu once focus moves away after it opened", async () => {
 		stub({ ...inspection, shareId: SHARE_ID }, { ...links, shares: [share] });
 		const onOpenChange = vi.fn();
 		render(<QueryClientProvider client={new QueryClient()}><TooltipProvider>
@@ -347,7 +347,7 @@ describe("ShareArtifactButton on a cloud session's file", () => {
 		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 	});
 
-	it("offers Republish from the artifact menu when the file changed since it was published", async () => {
+	it("offers Republish from the memory menu when the file changed since it was published", async () => {
 		const { publishSpy } = stub({ ...inspection, shareId: SHARE_ID, publishedFingerprint: "fp-0" }, { ...links, shares: [share] }, { status: "published", replaced: true, share });
 		const popover = await openMenuPanel();
 		await userEvent.click(await within(popover).findByRole("button", { name: "Republish" }));
@@ -386,7 +386,7 @@ describe("ShareArtifactButton on a cloud session's file", () => {
 		expect(within(popover).getByText("dev@acme.co")).toBeTruthy();
 	});
 
-	it("opens a published file from the artifact menu without publishing again", async () => {
+	it("opens a published file from the memory menu without publishing again", async () => {
 		const { publishSpy } = stub({ ...inspection, shareId: SHARE_ID }, { ...links, shares: [share] });
 		const popover = await openMenuPanel();
 		expect(await within(popover).findByText("Published")).toBeTruthy();
@@ -736,7 +736,7 @@ describe("ShareArtifactButton states", () => {
 		expect(button.querySelector(".icon-globe, .icon-link, .icon-lock")).toBeNull();
 	});
 
-	it("reads Published at once for a file the artifact list has published, before its check answers", async () => {
+	it("reads Published at once for a file the memory list has published, before its check answers", async () => {
 		const { inspectSpy } = stub({ ...inspection, shareId: SHARE_ID }, { ...links, shares: [share] });
 		inspectSpy.mockReturnValue(new Promise(() => undefined));
 		render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><ShareArtifactButton file={localFile} name="report.html" published /></TooltipProvider></QueryClientProvider>);
@@ -803,7 +803,7 @@ describe("ShareArtifactButton states", () => {
 });
 
 describe("useArtifactShareFile", () => {
-	it("shares a file by its artifact ID, which a rename keeps, so the renamed file finds its link", () => {
+	it("shares a file by its memory ID, which a rename keeps, so the renamed file finds its link", () => {
 		const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
 		const { result } = renderHook(() => useArtifactShareFile({ id: "art-1", sessionId: "sess-1", path: "final/report.html", projectId: "proj-1" }), { wrapper });
 		expect(result.current).toEqual({ sessionId: "sess-1", path: "final/report.html", projectId: "proj-1", artifactId: "art-1" });
@@ -821,7 +821,7 @@ describe("useReconciledShareLinks", () => {
 		return invalidate;
 	};
 
-	it("reconciles the publish records with the link list, then reads the artifacts again", async () => {
+	it("reconciles the publish records with the link list, then reads the memories again", async () => {
 		mocks.baseUrl = "https://reconcile.test";
 		vi.spyOn(aoBridge.cloudShare, "available").mockResolvedValue(true);
 		const list = vi.spyOn(aoBridge.cloudShare, "list").mockResolvedValue({ ...links, shares: [share] });
@@ -830,7 +830,7 @@ describe("useReconciledShareLinks", () => {
 		expect(list).toHaveBeenCalledExactlyOnceWith("https://reconcile.test");
 	});
 
-	it("returns who each active link opens for, by the URL a published artifact carries", async () => {
+	it("returns who each active link opens for, by the URL a published memory carries", async () => {
 		mocks.baseUrl = "https://reconcile-access.test";
 		vi.spyOn(aoBridge.cloudShare, "available").mockResolvedValue(true);
 		const publicShare = { ...share, id: "p-1", viewerUrl: undefined, contentUrl: "https://pub.share.test/", access: undefined };

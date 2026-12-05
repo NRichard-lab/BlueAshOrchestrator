@@ -145,11 +145,13 @@ func (c *commandContext) handleMCP(ctx context.Context, state *mcpState, line []
 }
 
 type mcpToolArgs struct {
-	HTML     string `json:"html"`
-	Title    string `json:"title"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
-	Artifact bool   `json:"artifact"`
+	HTML   string `json:"html"`
+	Title  string `json:"title"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	// Memory keeps the page in the session's memory folder. Artifact is its old name.
+	Memory   bool `json:"memory"`
+	Artifact bool `json:"artifact"`
 }
 
 // readMCPToolArgs decodes a call's arguments and returns the session it acts in.
@@ -217,7 +219,7 @@ func (c *commandContext) callHTMLRender(ctx context.Context, raw json.RawMessage
 	if args.Height == 0 {
 		args.Height = defaultRenderHeight
 	}
-	resp, err := c.postRender(ctx, sessionID, args.HTML, args.Title, args.Height, args.Artifact)
+	resp, err := c.postRender(ctx, sessionID, args.HTML, args.Title, args.Height, args.Memory || args.Artifact)
 	if err != nil {
 		return mcpToolError(err)
 	}
@@ -297,17 +299,17 @@ var mcpTools = []map[string]any{
 					"description": "Frame height in CSS pixels, 80-2000; defaults to 400. Orchestrator measures the page when " +
 						"you publish it, so this is used only when the desktop app is not running. The frame then fits the page.",
 				},
-				"artifact": map[string]any{
+				"memory": map[string]any{
 					"type": "boolean",
-					"description": "Also keep the page as a session artifact, a deliverable the user keeps. " +
-						"Set it only when the user asks to keep the page, then run ao artifact add on the path this " +
-						"returns, or the page may not be listed as an artifact.",
+					"description": "Also keep the page in this session's memory folder, as a deliverable the user keeps. " +
+						"Set it only when the user asks to keep the page, then run ao memory keep on the path this " +
+						"returns, or the page may not be listed as one of the session's memories.",
 				},
 			},
 			"required": []string{"html", "title"},
 		},
 		"annotations": map[string]any{
-			// Not read-only: with artifact it writes a file to the artifact directory.
+			// Not read-only: with memory it writes a file to the session's memory folder.
 			"title": "Render HTML", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true,
 		},
 	},

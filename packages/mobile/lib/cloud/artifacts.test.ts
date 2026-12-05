@@ -21,7 +21,7 @@ function client(overrides: Partial<Record<keyof CloudClient, unknown>> = {}) {
 beforeEach(() => clearCloudArtifactAccess());
 afterEach(() => vi.unstubAllGlobals());
 
-describe("a cloud session's artifact access", () => {
+describe("a cloud session's memory access", () => {
 	it("asks once however many screens want it, and keeps it while it is good", async () => {
 		const cloud = client();
 		const [a, b] = await Promise.all([cloudArtifactAccess(cloud, "org", "s1"), cloudArtifactAccess(cloud, "org", "s1")]);
@@ -83,7 +83,7 @@ describe("a cloud session's artifact access", () => {
 	});
 });
 
-describe("a cloud session's artifacts backend", () => {
+describe("a cloud session's memories backend", () => {
 	const ROOT = `${BASE}/api/cloud/v1/artifact-files/t0/`;
 	const backend = (cloud: CloudClient, canChange = true) => cloudArtifactsBackend({ client: cloud, orgId: "org", sessionId: "s1", root: ROOT, canChange, renew: () => {} });
 
@@ -116,7 +116,7 @@ describe("a cloud session's artifacts backend", () => {
 
 	it("says a removed file is gone", async () => {
 		vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
-		await expect(backend(client()).text("s1", "old.md")).rejects.toThrow("no longer in this session's artifacts");
+		await expect(backend(client()).text("s1", "old.md")).rejects.toThrow("no longer in this session's memories");
 	});
 
 	it("lists the session's files newest first and reads their versions", async () => {
@@ -176,7 +176,7 @@ describe("a cloud session's artifacts backend", () => {
 
 	it("deletes and restores through the control plane, and says a refusal in its words", async () => {
 		const deleteSessionArtifact = vi.fn(async () => undefined);
-		const restoreArtifactVersion = vi.fn(async () => { throw new CloudError("Only the session's creator can change its artifacts.", { status: 403, code: "artifact_not_owner" }); });
+		const restoreArtifactVersion = vi.fn(async () => { throw new CloudError("Only the session's creator can change its memories.", { status: 403, code: "artifact_not_owner" }); });
 		const files = backend(client({ deleteSessionArtifact, restoreArtifactVersion }), false);
 		expect(files.canChange).toBe(false);
 		await files.remove("s1", "a.md");

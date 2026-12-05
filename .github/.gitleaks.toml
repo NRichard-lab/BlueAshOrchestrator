@@ -198,6 +198,11 @@ title = "gitleaks config"
         '''(?i)linkedinurl,\s*setlinkedinurl''',
         '''(?i)linkedin profile for the accompanying''',
         '''(?i)linkedin,\s*messagesquarequote''',
+        # A Go test name in an earlier commit of the Memories work: "Linked"
+        # followed by "Into..." reads as the brand plus sixteen letters. The test
+        # is renamed; this exact identifier keeps that commit scanned instead of
+        # exempting the whole commit.
+        '''LinkedIntoAReservedPlace''',
         # The fake GitHub token the cloud redaction tests feed through
         # checkout errors and Setup output to prove it never reaches events.
         '''gh[ps]_abcdefghijklmnopqrstuvwxyz0123456789''',

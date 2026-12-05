@@ -43,7 +43,7 @@ describe("FileMediaPreview", () => {
 		expect(screen.queryByLabelText("voice.mp3")).not.toBeInTheDocument();
 	});
 
-	it("retries a changed artifact URL after a failed load", () => {
+	it("retries a changed memory URL after a failed load", () => {
 		const props = { kind: "image" as const, path: "logo.png", sessionId: "session-1", source: { kind: "artifact" as const, rawUrl: "https://artifacts.example.test/logo.png?raw=true" } };
 		const view = render(<FileMediaPreview {...props} version={1} />);
 		fireEvent.error(screen.getByLabelText("logo.png"));
@@ -98,7 +98,7 @@ describe("FileMediaPreview", () => {
 		expect(screen.getByLabelText("chart.png").getAttribute("src")).toContain("https://cp.test/api/cloud/v1/artifact-files/t/chart.png");
 	});
 
-	it("streams local artifacts through the explicit loopback artifact route", () => {
+	it("streams local memories through the explicit loopback memory route", () => {
 		render(<FileMediaPreview kind="video" path="clips/a #1.mp4" sessionId="session 1" source={{ kind: "artifact", rawUrl: "http://ao-preview-artifact.abc.localhost/clip.mp4?raw=true" }} version={7} />);
 		expect(screen.getByLabelText("clips/a #1.mp4")).toHaveAttribute("src", "http://127.0.0.1:3001/api/v1/sessions/session%201/preview/files/clips/a%20%231.mp4?source=artifact&raw=true&v=7");
 	});
@@ -143,7 +143,7 @@ describe("FileMediaPreview", () => {
 	});
 
 	it("reads a cloud PDF through the main process and asks for a fresh link when it fails", async () => {
-		const fetchFile = vi.spyOn(aoBridge.cloudArtifact, "fetch").mockRejectedValue(new Error("Artifact request failed (403)"));
+		const fetchFile = vi.spyOn(aoBridge.cloudArtifact, "fetch").mockRejectedValue(new Error("Memory request failed (403)"));
 		const browserFetch = vi.fn();
 		vi.stubGlobal("fetch", browserFetch);
 		const onAccessRefused = vi.fn();

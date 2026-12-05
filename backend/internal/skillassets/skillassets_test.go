@@ -51,8 +51,8 @@ func TestEmbeddedPreviewGuidanceDoesNotScaffoldStaticSites(t *testing.T) {
 		"Never create or modify `package.json`",
 		"Do not create `.ao/launch.json` unless the user asks",
 		"reuse the repository's existing dev command",
-		"Do not run `ao preview` on a deliverable in this session's artifact directory, whatever its file type",
-		"renders it in the session's Artifacts tab",
+		"Do not run `ao preview` on a deliverable in this session's memory folder, whatever its file type",
+		"renders it in the session's Memories tab",
 		"Do not steal the browser from an active application",
 		"relative to the session workspace root, not the shell's current directory",
 		"Do not compensate for the current directory with `../README.md`",
@@ -72,7 +72,7 @@ func TestEmbeddedPreviewGuidanceDoesNotScaffoldStaticSites(t *testing.T) {
 	skillText := string(skillBody)
 	normalizedSkillText := strings.Join(strings.Fields(skillText), " ")
 	if !strings.Contains(normalizedSkillText, "[commands/preview.md](commands/preview.md) before acting") ||
-		!strings.Contains(normalizedSkillText, "artifacts render in the Artifacts tab after `ao artifact add`, never through `ao preview`") ||
+		!strings.Contains(normalizedSkillText, "kept files render in the Memories tab after `ao memory keep`, never through `ao preview`") ||
 		!strings.Contains(normalizedSkillText, "[commands/browser.md](commands/browser.md)") ||
 		!strings.Contains(normalizedSkillText, "opt-in network policy") {
 		t.Fatalf("skill catalog is missing focused preview/browser routing:\n%s", skillText)
@@ -247,7 +247,7 @@ func TestEmbeddedReportGuidanceDistinguishesDeliverablesFromDiagnostics(t *testi
 		"Do not attach them unless requested or needed to explain an actionable failure",
 		"Summarize validation in the report note",
 		"not external publishing authorization",
-		"In a chat session, an HTML file from the artifact directory that you attach with `--artifact` also shows in the thread.",
+		"In a chat session, an HTML file from the memory folder that you attach with `--memory` also shows in the thread.",
 	} {
 		if !strings.Contains(guidance, want) {
 			t.Fatalf("report guidance missing %q", want)
@@ -262,11 +262,11 @@ func TestEmbeddedRenderGuidanceSeparatesRendersFromArtifacts(t *testing.T) {
 	}
 	guidance := strings.Join(strings.Fields(string(body)), " ")
 	for _, want := range []string{
-		"## ao render or a session artifact",
+		"## ao render or a file in the session's memory folder",
 		"when the page answers a question in the thread",
-		"attach it with `ao report --artifact <path>`",
-		"In a chat session, an HTML file from the artifact directory that you attach with `--artifact` also shows in the thread.",
-		"add `--artifact` to `ao render` (or set `artifact: true` in `html_render`). Do this only when the user asks to keep the page.",
+		"attach it with `ao report --memory <path>`",
+		"In a chat session, an HTML file from the memory folder that you attach with `--memory` also shows in the thread.",
+		"add `--memory` to `ao render` (or set `memory: true` in `html_render`). Do this only when the user asks to keep the page.",
 	} {
 		if !strings.Contains(guidance, want) {
 			t.Fatalf("render guidance missing %q", want)
@@ -277,7 +277,7 @@ func TestEmbeddedRenderGuidanceSeparatesRendersFromArtifacts(t *testing.T) {
 // AO_SESSION_ARTIFACTS_DIR is set only in cloud sandboxes, and these docs run on
 // local sessions too, where it would expand to nothing.
 func TestArtifactGuidanceUsesPathsThatWorkInLocalSessions(t *testing.T) {
-	body, err := files.ReadFile("using-ao/commands/artifact.md")
+	body, err := files.ReadFile("using-ao/commands/memory.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestArtifactGuidanceUsesPathsThatWorkInLocalSessions(t *testing.T) {
 		t.Fatal("artifact guidance names a variable local sessions do not set")
 	}
 	guidance := strings.Join(strings.Fields(string(body)), " ")
-	for _, want := range []string{"ao artifact add report.html", "`artifact: true` in `html_render`"} {
+	for _, want := range []string{"ao memory keep report.html", "`memory: true` in `html_render`"} {
 		if !strings.Contains(guidance, want) {
 			t.Fatalf("artifact guidance missing %q", want)
 		}

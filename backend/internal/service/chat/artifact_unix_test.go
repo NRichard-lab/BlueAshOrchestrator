@@ -9,13 +9,13 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // A FIFO reported as a page must not hang the report.
 func TestRecordReportedArtifactSkipsAFIFOWithoutBlocking(t *testing.T) {
 	h, _ := steerHarness(t)
-	dir := sessionartifacts.Dir(h.rendersDir, testSession)
+	dir := sessionfiles.Dir(h.rendersDir, testSession)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestRecordReportedArtifactSkipsAFIFOWithoutBlocking(t *testing.T) {
 // reads it as a separator, so such a page could never load in the thread.
 func TestRecordReportedArtifactSkipsABackslashName(t *testing.T) {
 	h, _ := steerHarness(t)
-	writeArtifact(t, sessionartifacts.Dir(h.rendersDir, testSession), `q3\report.html`)
+	writeArtifact(t, sessionfiles.Dir(h.rendersDir, testSession), `q3\report.html`)
 	h.svc.RecordReportedArtifact(context.Background(), testSession, `q3\report.html`)
 	if rows := artifactRows(t, h); len(rows) != 0 {
 		t.Fatalf("rows = %+v, want none", rows)

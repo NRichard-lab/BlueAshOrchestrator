@@ -18,7 +18,7 @@ function session(id: string, options: { count?: number; artifactsUpdatedAt?: str
 	};
 }
 
-describe("useCloudSessionsQuery artifact files", () => {
+describe("useCloudSessionsQuery memory files", () => {
 	let queryClient: QueryClient;
 	const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 
@@ -28,7 +28,7 @@ describe("useCloudSessionsQuery artifact files", () => {
 		cloud.listSessionArtifacts.mockReset().mockResolvedValue({ artifacts: files });
 	});
 
-	it("reads the files of a live session that has any, once per artifact version", async () => {
+	it("reads the files of a live session that has any, once per memory version", async () => {
 		cloud.listSessions.mockResolvedValue({ items: [
 			session("s-1", { count: 1, artifactsUpdatedAt: "2026-10-16T10:00:00Z" }),
 			session("s-2", { count: 0 }),

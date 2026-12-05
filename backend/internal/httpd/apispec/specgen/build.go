@@ -847,6 +847,7 @@ func operations() []operation {
 	ops = append(ops, browserOperations()...)
 	ops = append(ops, paneOperations()...)
 	ops = append(ops, shellTerminalOperations()...)
+	ops = append(ops, localProviderOperations()...)
 	ops = append(ops, cueOperations()...)
 	ops = append(ops, systemOperations()...)
 	ops = append(ops, computerUseOperations()...)
@@ -1363,6 +1364,48 @@ func usageOperations() []operation {
 				{http.StatusInternalServerError, envelope.APIError{}},
 				{http.StatusNotImplemented, envelope.APIError{}},
 			},
+		},
+	}
+}
+
+// localProviderOperations describes the local model endpoints (Ollama,
+// llama.cpp and other OpenAI-compatible servers on this machine or network) and
+// the link that points the Local harness at one of them.
+func localProviderOperations() []operation {
+	bad := respUnit{http.StatusBadRequest, controllers.LocalProviderError{}}
+	return []operation{
+		{
+			method: http.MethodGet, path: "/api/v1/local-providers", id: "listLocalProviders", tag: "settings",
+			summary: "List local model endpoints and probe each one",
+			resps:   []respUnit{{http.StatusOK, controllers.LocalProvidersResponse{}}},
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/local-providers", id: "addLocalProvider", tag: "settings",
+			summary: "Add a local model endpoint",
+			reqBody: controllers.AddLocalProviderRequest{},
+			resps:   []respUnit{{http.StatusOK, controllers.LocalProvider{}}, bad},
+		},
+		{
+			method: http.MethodDelete, path: "/api/v1/local-providers/{name}", id: "removeLocalProvider", tag: "settings",
+			summary:    "Remove a local model endpoint",
+			pathParams: []any{controllers.LocalProviderNameParam{}},
+			resps:      []respUnit{{http.StatusNoContent, nil}, {http.StatusNotFound, controllers.LocalProviderError{}}},
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/local-providers/harness-link", id: "getLocalHarnessLink", tag: "settings",
+			summary: "Read which endpoint and model the Local harness runs on",
+			resps:   []respUnit{{http.StatusOK, controllers.LocalHarnessLink{}}},
+		},
+		{
+			method: http.MethodPut, path: "/api/v1/local-providers/harness-link", id: "setLocalHarnessLink", tag: "settings",
+			summary: "Link the Local harness to an endpoint and model",
+			reqBody: controllers.PutLocalHarnessLinkRequest{},
+			resps:   []respUnit{{http.StatusOK, controllers.LocalHarnessLink{}}, bad},
+		},
+		{
+			method: http.MethodDelete, path: "/api/v1/local-providers/harness-link", id: "clearLocalHarnessLink", tag: "settings",
+			summary: "Unlink the Local harness",
+			resps:   []respUnit{{http.StatusNoContent, nil}, {http.StatusInternalServerError, controllers.LocalProviderError{}}},
 		},
 	}
 }

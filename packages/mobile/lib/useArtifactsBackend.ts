@@ -30,7 +30,7 @@ export function useArtifactsBackend(sessionId: string): { backend: ArtifactsBack
 		: status === "signed-out" ? "Sign in to Orchestrator Cloud in Settings to see these files."
 			// Cloud couldn't load: waiting on the backend would spin with nothing to say.
 			: status === "error" ? cloudError ?? "Couldn't reach Orchestrator Cloud. Try again in a moment."
-				: status === "ready" && !offered ? "Artifacts aren't turned on for this organization."
+				: status === "ready" && !offered ? "Memories aren't turned on for this organization."
 					: access.error;
 	return { backend: cloud ? remote : daemon, cloud, unavailable };
 }

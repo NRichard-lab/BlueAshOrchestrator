@@ -41,7 +41,7 @@ describe("cloudArtifactFileUrl", () => {
 	});
 });
 
-describe("toCloudWorkspaceSession artifacts", () => {
+describe("toCloudWorkspaceSession memories", () => {
 	it("maps the output fields and lists files without URLs", () => {
 		const session = toCloudWorkspaceSession(
 			cloudSession({
@@ -62,13 +62,13 @@ describe("toCloudWorkspaceSession artifacts", () => {
 		]);
 	});
 
-	it("leaves artifact fields empty for an older control plane", () => {
+	it("leaves memory fields empty for an older control plane", () => {
 		const session = toCloudWorkspaceSession(cloudSession(), { id: "p-1", displayName: "Project" }, "org-1");
 		expect(session.artifactFiles).toBeUndefined();
 		expect(session.outputType).toBeUndefined();
 	});
 
-	it("marks the artifact list pending only while a live session counts files it has not loaded", () => {
+	it("marks the memory list pending only while a live session counts files it has not loaded", () => {
 		const project = { id: "p-1", displayName: "Project" };
 		const file = { path: "report.md", name: "report.md", kind: "markdown" as const, contentType: "text/markdown", size: 1, sha256: "a".repeat(64), updatedAt: "2026-10-16T01:00:00Z" };
 		expect(toCloudWorkspaceSession(cloudSession({ artifactCount: 1 }), project, "org-1").artifactFilesPending).toBe(true);

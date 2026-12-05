@@ -628,9 +628,9 @@ describe("TurnResults", () => {
 		return { onOpenArtifact, onOpenFile };
 	}
 
-	it("shows a created artifact as a card instead of a changed file", async () => {
+	it("shows a created memory as a card instead of a changed file", async () => {
 		const { onOpenArtifact, onOpenFile } = renderResults();
-		expect(screen.getByText("1 Artifact")).toBeInTheDocument();
+		expect(screen.getByText("1 Memory")).toBeInTheDocument();
 		expect(screen.getByText("Created")).toBeInTheDocument();
 		expect(screen.getByText("1 File Changed")).toBeInTheDocument();
 		expect(screen.getByText("a.ts")).toBeInTheDocument();
@@ -640,7 +640,7 @@ describe("TurnResults", () => {
 		expect(onOpenFile).not.toHaveBeenCalled();
 	});
 
-	it("shows cards for artifacts a shell command wrote, with no turn diff", () => {
+	it("shows cards for memories a shell command wrote, with no turn diff", () => {
 		render(
 			<QueryClientProvider client={new QueryClient()}>
 				<ChatImageSourceProvider sessionId="session-1" artifacts={artifacts}>
@@ -648,13 +648,13 @@ describe("TurnResults", () => {
 				</ChatImageSourceProvider>
 			</QueryClientProvider>,
 		);
-		expect(screen.getByText("1 Artifact")).toBeInTheDocument();
+		expect(screen.getByText("1 Memory")).toBeInTheDocument();
 		expect(screen.getByText("guide.md")).toBeInTheDocument();
 		expect(screen.getByText("Created")).toBeInTheDocument();
 		expect(screen.queryByText(/Files? Changed/)).not.toBeInTheDocument();
 	});
 
-	it("drops the changed-files card when the turn only made artifacts", () => {
+	it("drops the changed-files card when the turn only made memories", () => {
 		render(
 			<QueryClientProvider client={new QueryClient()}>
 				<ChatImageSourceProvider sessionId="session-1" artifacts={artifacts}>

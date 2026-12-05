@@ -158,7 +158,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		sendSessionMessageMock.mockReset().mockResolvedValue({});
 	});
 
-	it("lists the session's artifacts two to a row without repeating the session name", () => {
+	it("lists the session's memories two to a row without repeating the session name", () => {
 		const current = cloudSession();
 		current.title = "Quarterly planning";
 		current.artifactFiles = [
@@ -188,7 +188,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		expect(screen.getAllByTitle("No preview available")).toHaveLength(2);
 	});
 
-	it("sends feedback on an html artifact to the worker through the control plane", async () => {
+	it("sends feedback on an html memory to the worker through the control plane", async () => {
 		renderView(<SessionArtifactsView session={cloudSession()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
 		// The file's actions are in its name menu.
@@ -207,7 +207,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		expect(await screen.findByRole("textbox")).toBeInTheDocument();
 	});
 
-	it("sends feedback on a markdown artifact to the worker through the control plane", async () => {
+	it("sends feedback on a markdown memory to the worker through the control plane", async () => {
 		renderView(<SessionArtifactsView session={cloudSession()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
 		await userEvent.click(screen.getByRole("button", { name: "send feedback" }));
@@ -215,7 +215,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		expect(sendSessionMessageMock).toHaveBeenCalledWith("org-1", "cloud-1", { text: "looks good" });
 	});
 
-	it("frames an html artifact from its access URL instead of the Browser panel", async () => {
+	it("frames an html memory from its access URL instead of the Browser panel", async () => {
 		renderView(<SessionArtifactsView session={cloudSession()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
 
@@ -223,7 +223,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		expect(openPreviewMock).not.toHaveBeenCalled();
 	});
 
-	it("reloads an open html artifact when the file changes", async () => {
+	it("reloads an open html memory when the file changes", async () => {
 		const { rerender } = renderView(<SessionArtifactsView session={cloudSession()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
 
@@ -267,7 +267,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		expect(refetch).toHaveBeenCalled();
 	});
 
-	it("opens a markdown artifact in the viewer through the cloud fetch", async () => {
+	it("opens a markdown memory in the viewer through the cloud fetch", async () => {
 		renderView(<SessionArtifactsView session={cloudSession()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
 
@@ -281,7 +281,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		renderView(<SessionArtifactsView session={cloudSession()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
 
-		expect(screen.getByText("Couldn’t load this session’s artifacts. Try again.")).toBeInTheDocument();
+		expect(screen.getByText("Couldn’t load this session’s memories. Try again.")).toBeInTheDocument();
 	});
 
 	it("names the file a framed page opened in the header", async () => {
@@ -309,7 +309,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		save.mockRestore();
 	});
 
-	it("opens a cloud session's artifacts in a folder, with no terminal action", async () => {
+	it("opens a cloud session's memories in a folder, with no terminal action", async () => {
 		renderView(<SessionArtifactsView session={cloudSession()} />);
 		expect(screen.getAllByRole("button", { name: /^Open in / })).toHaveLength(1);
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
@@ -318,7 +318,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		expect(screen.queryByRole("menuitem", { name: "Show in Terminal" })).toBeNull();
 	});
 
-	it("copies only the artifact a Show in action is for", async () => {
+	it("copies only the memory a Show in action is for", async () => {
 		createArtifactAccessMock.mockReset().mockResolvedValue({ filesPrefix: "/api/cloud/v1/artifact-files/token/", expiresAt: "2026-09-30T00:00:00Z" });
 		listArtifactsMock.mockReset().mockResolvedValue({ artifacts: cloudSession().artifactFiles });
 		const openFolder = vi.spyOn(aoBridge.cloudArtifact, "openFolder").mockResolvedValue(undefined);
@@ -340,7 +340,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 		}
 	});
 
-	it("copies every artifact when the session's folder is opened", async () => {
+	it("copies every memory when the session's folder is opened", async () => {
 		createArtifactAccessMock.mockReset().mockResolvedValue({ filesPrefix: "/api/cloud/v1/artifact-files/token/", expiresAt: "2026-09-30T00:00:00Z" });
 		listArtifactsMock.mockReset().mockResolvedValue({ artifacts: cloudSession().artifactFiles });
 		const openFolder = vi.spyOn(aoBridge.cloudArtifact, "openFolder").mockResolvedValue(undefined);
@@ -362,11 +362,11 @@ describe("SessionArtifactsView for a cloud session", () => {
 		renderView(<SessionArtifactsView session={cloudSession()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
 		await userEvent.click(screen.getByRole("button", { name: "notes.md" }));
-		await userEvent.click(screen.getByRole("menuitem", { name: "Delete artifact" }));
+		await userEvent.click(screen.getByRole("menuitem", { name: "Delete memory" }));
 		const dialog = await screen.findByRole("dialog");
 		expect(dialog).toHaveTextContent("from the session's cloud storage and from its sandbox");
 		expect(deleteCloudArtifactMock).not.toHaveBeenCalled();
-		await userEvent.click(within(dialog).getByRole("button", { name: "Delete artifact" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Delete memory" }));
 
 		await vi.waitFor(() => expect(deleteCloudArtifactMock).toHaveBeenCalledWith("org-1", "cloud-1", "docs/notes.md"));
 		await vi.waitFor(() => expect(useArtifactsViewStore.getState().pinnedArtifactIds).toEqual([]));
@@ -382,7 +382,7 @@ describe("SessionArtifactsView", () => {
 		artifactFileChangesMock.mockReset();
 	});
 
-	it("marks each published card by who its link opens for, as on the Artifacts page", () => {
+	it("marks each published card by who its link opens for, as on the Memories page", () => {
 		shareAccessMock.current = new Map([["https://viewer.test/artifact/notes", "restricted"], ["https://viewer.test/artifact/report", "anyone"]]);
 		const files = artifacts.map((file, index) => index === 0 ? { ...file, shareUrl: "https://viewer.test/artifact/notes" }
 			: index === 1 ? { ...file, shareUrl: "https://viewer.test/artifact/report" } : file);
@@ -414,7 +414,7 @@ describe("SessionArtifactsView", () => {
 		expect(screen.getByTestId("artifact-view")).toHaveTextContent("viewer:notes.md");
 		expect(artifactFileChangesMock).toHaveBeenLastCalledWith(expect.objectContaining({ id: "sess-1" }), true);
 
-		await userEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+		await userEvent.click(screen.getByRole("button", { name: "Back to memories" }));
 		expect(artifactFileChangesMock).toHaveBeenLastCalledWith(expect.objectContaining({ id: "sess-1" }), false);
 	});
 
@@ -441,7 +441,7 @@ describe("SessionArtifactsView", () => {
 		unmount();
 
 		renderView(<SessionArtifactsView request={{ key: 1, path: "assets/a.png" }} session={session(files)} />);
-		expect(screen.queryByText("No artifacts")).not.toBeInTheDocument();
+		expect(screen.queryByText("No memories")).not.toBeInTheDocument();
 		expect(screen.queryByRole("list")).not.toBeInTheDocument();
 	});
 
@@ -482,7 +482,7 @@ describe("SessionArtifactsView", () => {
 		expect(screen.queryByRole("button", { name: /actions/i })).not.toBeInTheDocument();
 	});
 
-	it("lists every registered artifact newest first", () => {
+	it("lists every registered memory newest first", () => {
 		renderView(<SessionArtifactsView session={session()} />);
 
 		expect(within(screen.getByRole("list")).getAllByRole("listitem").map((item) => within(item).getAllByRole("button")[0].textContent)).toEqual([
@@ -512,14 +512,14 @@ describe("SessionArtifactsView", () => {
 		expect(fetch).toHaveBeenCalledTimes(4);
 	});
 
-	it("shows an empty state when the session has no artifacts", () => {
+	it("shows an empty state when the session has no memories", () => {
 		renderView(<SessionArtifactsView session={session([])} />);
 
-		expect(screen.getByText("No artifacts in this session yet.")).toBeInTheDocument();
+		expect(screen.getByText("No memories from this session yet.")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /^Open in (?!session)/ })).not.toBeInTheDocument();
 	});
 
-	it("opens the artifact folder in the file manager and the terminal", async () => {
+	it("opens the memory folder in the file manager and the terminal", async () => {
 		const openArtifacts = vi.spyOn(aoBridge.editorHandoff, "openArtifacts");
 		renderView(<SessionArtifactsView session={session()} />);
 
@@ -532,15 +532,15 @@ describe("SessionArtifactsView", () => {
 		openArtifacts.mockRestore();
 	});
 
-	it("shows why the artifact folder could not open", async () => {
+	it("shows why the memory folder could not open", async () => {
 		const openArtifacts = vi.spyOn(aoBridge.editorHandoff, "openArtifacts").mockRejectedValue(
-			new Error("Error invoking remote method 'editorHandoff:openArtifacts': Error: This session has no artifacts folder yet."),
+			new Error("Error invoking remote method 'editorHandoff:openArtifacts': Error: This session has no memory folder yet."),
 		);
 		renderView(<SessionArtifactsView session={session()} />);
 
 		await userEvent.click(screen.getAllByRole("button", { name: /^Open in (?!session)/ })[0]);
 
-		expect(await screen.findByRole("alert")).toHaveTextContent("This session has no artifacts folder yet.");
+		expect(await screen.findByRole("alert")).toHaveTextContent("This session has no memory folder yet.");
 		openArtifacts.mockRestore();
 	});
 
@@ -568,7 +568,7 @@ describe("SessionArtifactsView", () => {
 		expect(screen.queryByRole("button", { name: /^Open in (?!session)/ })).not.toBeInTheDocument();
 	});
 
-	it("opens HTML in the artifact viewer and can switch to its source", async () => {
+	it("opens HTML in the memory viewer and can switch to its source", async () => {
 		renderView(<SessionArtifactsView session={session()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -588,7 +588,7 @@ describe("SessionArtifactsView", () => {
 		expect(screen.queryByRole("button", { name: "View source" })).not.toBeInTheDocument();
 	});
 
-	it("offers feedback on a local HTML artifact shown as its page", async () => {
+	it("offers feedback on a local HTML memory shown as its page", async () => {
 		renderView(<SessionArtifactsView session={session()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
 		await userEvent.click(screen.getByRole("button", { name: "report.html" }));
@@ -598,21 +598,21 @@ describe("SessionArtifactsView", () => {
 		expect(document.querySelector("iframe")).not.toBeNull();
 	});
 
-	it("opens requested feedback over a local HTML artifact's page, not its hidden source", async () => {
+	it("opens requested feedback over a local HTML memory's page, not its hidden source", async () => {
 		renderView(<SessionArtifactsView request={{ feedback: true, key: 4, path: "report.html" }} session={session()} />);
 
 		expect(await screen.findByRole("textbox")).toBeInTheDocument();
 		expect(screen.getByTestId("artifact-view")).toHaveAttribute("data-feedback-key", "");
 	});
 
-	it("opens an HTML artifact in the session Browser from its menu", async () => {
+	it("opens an HTML memory in the session Browser from its menu", async () => {
 		const openInBrowser = vi.fn();
 		renderView(<AppBrowserLinkContext.Provider value={openInBrowser}><SessionArtifactsView session={session()} /></AppBrowserLinkContext.Provider>);
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
 		await userEvent.click(screen.getByRole("button", { name: "notes.md" }));
 		expect(screen.queryByRole("menuitem", { name: "Open in Orchestrator Browser" })).not.toBeInTheDocument();
 		await userEvent.keyboard("{Escape}");
-		await userEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+		await userEvent.click(screen.getByRole("button", { name: "Back to memories" }));
 		await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
 		expect(screen.queryByRole("button", { name: "Open in Orchestrator Browser" })).not.toBeInTheDocument();
 		await userEvent.click(screen.getByRole("button", { name: "report.html" }));
@@ -628,7 +628,7 @@ describe("SessionArtifactsView", () => {
 		await userEvent.click(screen.getByRole("button", { name: "notes.md" }));
 		expect(screen.queryByRole("menuitem", { name: "Open in browser" })).not.toBeInTheDocument();
 		await userEvent.keyboard("{Escape}");
-		await userEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+		await userEvent.click(screen.getByRole("button", { name: "Back to memories" }));
 		await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
 		// The file's actions stay in its menu, not the header.
 		expect(screen.queryByRole("button", { name: "Open in browser" })).not.toBeInTheDocument();
@@ -650,7 +650,7 @@ describe("SessionArtifactsView", () => {
 		openFolder.mockRestore();
 	});
 
-	it("shows why the artifact could not open in the browser", async () => {
+	it("shows why the memory could not open in the browser", async () => {
 		const openExternal = vi.spyOn(aoBridge.editorHandoff, "openArtifactInBrowser").mockRejectedValue(new Error("This file does not open in a browser."));
 		renderView(<SessionArtifactsView request={{ key: 1, path: "report.html" }} session={session()} />);
 		await userEvent.click(screen.getByRole("button", { name: "report.html" }));
@@ -732,7 +732,7 @@ describe("SessionArtifactsView", () => {
 		});
 		const setEngaged = vi.spyOn(aoBridge.artifactZoom, "setEngaged");
 		renderView(<SessionArtifactsView request={{ key: 1, path: "report.html" }} session={session()} />);
-		const frame = screen.getByRole("button", { name: "Back to artifacts" }).closest<HTMLElement>("[tabindex='-1']")!;
+		const frame = screen.getByRole("button", { name: "Back to memories" }).closest<HTMLElement>("[tabindex='-1']")!;
 		fireEvent.pointerEnter(frame);
 		expect(setEngaged).toHaveBeenLastCalledWith(true);
 		act(() => shortcut?.("in"));
@@ -748,20 +748,20 @@ describe("SessionArtifactsView", () => {
 		expect(screen.queryByRole("button", { name: "Reset zoom" })).not.toBeInTheDocument();
 	});
 
-	it("never frames an HTML artifact from the daemon's own origin", () => {
+	it("never frames an HTML memory from the daemon's own origin", () => {
 		const html: SessionArtifact = { kind: "html", name: "report.html", path: "report.html", inlineUrl: "http://127.0.0.1:3002/report.html", size: 20, updatedAt: "2026-09-23T00:00:00Z" };
 		renderView(<SessionArtifactsView request={{ key: 1, path: "report.html" }} session={session([html])} />);
 		expect(document.querySelector("iframe")).toBeNull();
 		expect(screen.getByTestId("artifact-view")).toHaveTextContent("viewer:report.html");
 	});
 
-	it("opens a file artifact in the viewer and returns to the list", async () => {
+	it("opens a file memory in the viewer and returns to the list", async () => {
 		renderView(<SessionArtifactsView session={session()} />);
 
 		await userEvent.click(screen.getByRole("button", { name: /^plan\.md/ }));
 		expect(screen.getByTestId("artifact-view")).toHaveTextContent("viewer:reports/plan.md");
 
-		await userEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+		await userEvent.click(screen.getByRole("button", { name: "Back to memories" }));
 		expect(screen.queryByTestId("artifact-view")).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /^notes\.md/ })).toBeInTheDocument();
 	});
@@ -771,7 +771,7 @@ describe("SessionArtifactsView", () => {
 		// session's list has it.
 		const request = { key: 1, path: "notes/fresh.md" };
 		const view = renderView(<SessionArtifactsView request={request} session={session()} />);
-		expect(screen.getByText("notes/fresh.md isn't in this session's artifacts yet. It opens here once the session lists it.")).toBeInTheDocument();
+		expect(screen.getByText("notes/fresh.md isn't in this session's memories yet. It opens here once the session lists it.")).toBeInTheDocument();
 		expect(screen.queryByTestId("artifact-view")).not.toBeInTheDocument();
 
 		view.rerender(<SessionArtifactsView request={request} session={session([...artifacts, { kind: "markdown", name: "fresh.md", path: "notes/fresh.md", size: 5, updatedAt: "2026-09-24T00:00:00Z" }])} />);
@@ -782,10 +782,10 @@ describe("SessionArtifactsView", () => {
 		// A link written before the agent renamed the file names its old path.
 		const request = { key: 1, path: "notes/draft.md" };
 		const view = renderView(<SessionArtifactsView request={request} session={session()} />);
-		expect(screen.getByText(/notes\/draft\.md isn't in this session's artifacts yet/)).toBeInTheDocument();
+		expect(screen.getByText(/notes\/draft\.md isn't in this session's memories yet/)).toBeInTheDocument();
 
 		view.rerender(<SessionArtifactsView request={request} session={session([...artifacts, { kind: "markdown", name: "final.md", path: "notes/final.md", size: 5, updatedAt: "2026-09-24T00:00:00Z", previousPaths: ["notes/draft.md"] }])} />);
-		expect(screen.queryByText(/isn't in this session's artifacts yet/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/isn't in this session's memories yet/)).not.toBeInTheDocument();
 		expect(screen.getByTestId("artifact-view")).toHaveTextContent("viewer:notes/final.md");
 	});
 
@@ -796,7 +796,7 @@ describe("SessionArtifactsView", () => {
 		expect(screen.getByTestId("artifact-view")).toHaveTextContent("viewer:notes.md");
 		const remaining = artifacts.filter((artifact) => artifact.path !== "notes.md");
 		view.rerender(<SessionArtifactsView session={session(remaining)} />);
-		expect(screen.queryByText(/isn't in this session's artifacts yet/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/isn't in this session's memories yet/)).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /^plan\.md/ })).toBeInTheDocument();
 
 		// A requested file that was listed and then removed goes back to the gallery too.
@@ -805,25 +805,25 @@ describe("SessionArtifactsView", () => {
 		view.rerender(<SessionArtifactsView request={request} session={session([...remaining, fresh])} />);
 		expect(screen.getByTestId("artifact-view")).toHaveTextContent("viewer:notes/fresh.md");
 		view.rerender(<SessionArtifactsView request={request} session={session(remaining)} />);
-		expect(screen.queryByText(/isn't in this session's artifacts yet/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/isn't in this session's memories yet/)).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /^plan\.md/ })).toBeInTheDocument();
 	});
 
 	it("returns to the gallery from a requested file that is not listed", async () => {
 		renderView(<SessionArtifactsView request={{ key: 1, path: "missing.md" }} session={session()} />);
-		await userEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
-		expect(screen.queryByText(/isn't in this session's artifacts yet/)).not.toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Back to memories" }));
+		expect(screen.queryByText(/isn't in this session's memories yet/)).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /^notes\.md/ })).toBeInTheDocument();
 	});
 
-	it("opens a file card directly in the artifact viewer", async () => {
+	it("opens a file card directly in the memory viewer", async () => {
 		renderView(<SessionArtifactsView session={session()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
 		expect(screen.getByTestId("artifact-view")).toHaveTextContent("viewer:notes.md");
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 	});
 
-	it("edits a card in the artifact viewer without pin or open-in-session controls", async () => {
+	it("edits a card in the memory viewer without pin or open-in-session controls", async () => {
 		renderView(<SessionArtifactsView session={session()} />);
 		expect(screen.queryByRole("button", { name: /^Pin artifact:/ })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /^Open in session:/ })).not.toBeInTheDocument();
@@ -844,12 +844,12 @@ describe("SessionArtifactsView", () => {
 		openArtifacts.mockRestore();
 	});
 
-	it("confirms a card deletion before removing the artifact", async () => {
+	it("confirms a card deletion before removing the memory", async () => {
 		renderView(<SessionArtifactsView session={session()} />);
-		await userEvent.click(screen.getByRole("button", { name: "Delete artifact: notes.md" }));
+		await userEvent.click(screen.getByRole("button", { name: "Delete memory: notes.md" }));
 		expect(deleteArtifactMock).not.toHaveBeenCalled();
 		const dialog = screen.getByRole("dialog");
-		await userEvent.click(within(dialog).getByRole("button", { name: "Delete artifact" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Delete memory" }));
 		await vi.waitFor(() => expect(deleteArtifactMock).toHaveBeenCalledWith({ path: "notes.md", sessionId: "sess-1", hostId: undefined }));
 	});
 
@@ -858,11 +858,11 @@ describe("SessionArtifactsView", () => {
 		renderView(<SessionArtifactsView session={{ ...session(), cloud: { orgId: "org-1" } } as WorkspaceSession} />);
 		expect(screen.getAllByRole("button", { name: /^Edit file:/ }).length).toBeGreaterThan(0);
 		expect(screen.getAllByRole("button", { name: /^More actions:/ }).length).toBeGreaterThan(0);
-		await userEvent.click(screen.getByRole("button", { name: "Delete artifact: notes.md" }));
+		await userEvent.click(screen.getByRole("button", { name: "Delete memory: notes.md" }));
 		const dialog = screen.getByRole("dialog");
 		expect(dialog).toHaveTextContent("from the session's cloud storage and from its sandbox");
 		expect(deleteCloudArtifactMock).not.toHaveBeenCalled();
-		await userEvent.click(within(dialog).getByRole("button", { name: "Delete artifact" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Delete memory" }));
 		await vi.waitFor(() => expect(deleteCloudArtifactMock).toHaveBeenCalledWith("org-1", "sess-1", "notes.md"));
 		expect(deleteArtifactMock).not.toHaveBeenCalled();
 	});
@@ -888,20 +888,20 @@ describe("SessionArtifactsView", () => {
 		expect(await screen.findByRole("menuitem", { name: "Version history" })).toBeInTheDocument();
 		await userEvent.keyboard("{Escape}");
 
-		await userEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+		await userEvent.click(screen.getByRole("button", { name: "Back to memories" }));
 		await userEvent.click(screen.getByRole("button", { name: /^chart\.png/ }));
 		await userEvent.click(screen.getByRole("button", { name: /^chart\.png/ }));
 		expect(await screen.findByRole("menuitem", { name: "Version history" })).toBeInTheDocument();
 		expect(screen.queryByRole("menuitem", { name: "Copy contents" })).not.toBeInTheDocument();
 		await userEvent.keyboard("{Escape}");
 
-		await userEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+		await userEvent.click(screen.getByRole("button", { name: "Back to memories" }));
 		await userEvent.click(screen.getByRole("button", { name: /^bundle\.zip/ }));
 		await userEvent.click(screen.getByRole("button", { name: /^bundle\.zip/ }));
 		expect(screen.queryByRole("menuitem", { name: "Version history" })).not.toBeInTheDocument();
 	});
 
-	it("shows the open artifact full screen, keeping the same viewer, until Escape", async () => {
+	it("shows the open memory full screen, keeping the same viewer, until Escape", async () => {
 		renderView(<SessionArtifactsView session={session()} />);
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
 		const viewer = screen.getByTestId("artifact-view");
@@ -939,21 +939,21 @@ describe("SessionArtifactsView", () => {
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
 		await userEvent.click(screen.getByRole("button", { name: "Maximize" }));
 
-		await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Back to artifacts" }));
+		await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Back to memories" }));
 
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		expect(screen.getByRole("list")).toBeInTheDocument();
 	});
 
-	it("names the open artifact once, as a menu that reveals it in the file manager and the terminal", async () => {
+	it("names the open memory once, as a menu that reveals it in the file manager and the terminal", async () => {
 		const openArtifacts = vi.spyOn(aoBridge.editorHandoff, "openArtifacts");
 		renderView(<SessionArtifactsView request={{ key: 1, path: "reports/plan.md" }} session={session()} />);
 
-		expect(screen.getByRole("button", { name: "Back to artifacts" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Back to memories" })).toBeInTheDocument();
 		expect(screen.getAllByText("plan.md")).toHaveLength(1);
 		await userEvent.click(screen.getByRole("button", { name: "plan.md" }));
 		const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
-		expect(items).toEqual(["Version history", expect.stringMatching(/^Show in /), expect.stringMatching(/^Show in /), "Copy as Markdown", "Delete artifact"]);
+		expect(items).toEqual(["Version history", expect.stringMatching(/^Show in /), expect.stringMatching(/^Show in /), "Copy as Markdown", "Delete memory"]);
 		await userEvent.click(screen.getByRole("menuitem", { name: /^Show in (?!Terminal)/ }));
 		await userEvent.click(screen.getByRole("button", { name: "plan.md" }));
 		await userEvent.click(screen.getByRole("menuitem", { name: "Show in Terminal" }));
@@ -970,7 +970,7 @@ describe("SessionArtifactsView", () => {
 		{ location: "another member's cloud", hostId: undefined, cloud: { orgId: "org-1", createdByUserId: "someone-else" }, shown: false },
 		{ location: "creatorless cloud", hostId: undefined, cloud: { orgId: "org-1" }, shown: false },
 		{ location: "shared project's", hostId: undefined, cloud: { orgId: "org-1", shared: true }, shown: false },
-	])("puts Share beside Edit for a $location artifact: $shown", async ({ hostId, cloud, shown }) => {
+	])("puts Share beside Edit for a $location memory: $shown", async ({ hostId, cloud, shown }) => {
 		const currentSession = { ...session(), ...(cloud ? { cloud } : {}) } as WorkspaceSession;
 		renderView(<SessionArtifactsView hostId={hostId} request={{ key: 1, path: "notes.md" }} session={currentSession} />);
 
@@ -1005,7 +1005,7 @@ describe("SessionArtifactsView", () => {
 		expect(await screen.findByRole("button", { name: "Publish: clip.mp4" })).toBeDisabled();
 	});
 
-	it("copies a markdown artifact as Markdown", async () => {
+	it("copies a markdown memory as Markdown", async () => {
 		const writeText = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
 		renderView(<SessionArtifactsView request={{ key: 1, path: "notes.md" }} session={session()} />);
 
@@ -1017,12 +1017,12 @@ describe("SessionArtifactsView", () => {
 	});
 
 	it.each([
-		{ location: "local", hostId: undefined, cloud: false, path: "chart.png", separators: 1, actions: [expect.stringMatching(/^Show in /), expect.stringMatching(/^Show in /), "Open in browser", "Delete artifact"] },
-		{ location: "remote", hostId: "remote-1", cloud: false, path: "chart.png", separators: 0, actions: ["Delete artifact"] },
-		{ location: "cloud", hostId: undefined, cloud: true, path: "chart.png", separators: 2, actions: [expect.stringMatching(/^Show in /), "Open in browser", "Download", "Delete artifact"] },
-		{ location: "local", hostId: undefined, cloud: false, path: "notes.md", separators: 2, actions: [expect.stringMatching(/^Show in /), expect.stringMatching(/^Show in /), "Copy as Markdown", "Delete artifact"] },
-		{ location: "remote", hostId: "remote-1", cloud: false, path: "notes.md", separators: 1, actions: ["Copy as Markdown", "Delete artifact"] },
-		{ location: "cloud", hostId: undefined, cloud: true, path: "notes.md", separators: 2, actions: [expect.stringMatching(/^Show in /), "Copy as Markdown", "Download", "Delete artifact"] },
+		{ location: "local", hostId: undefined, cloud: false, path: "chart.png", separators: 1, actions: [expect.stringMatching(/^Show in /), expect.stringMatching(/^Show in /), "Open in browser", "Delete memory"] },
+		{ location: "remote", hostId: "remote-1", cloud: false, path: "chart.png", separators: 0, actions: ["Delete memory"] },
+		{ location: "cloud", hostId: undefined, cloud: true, path: "chart.png", separators: 2, actions: [expect.stringMatching(/^Show in /), "Open in browser", "Download", "Delete memory"] },
+		{ location: "local", hostId: undefined, cloud: false, path: "notes.md", separators: 2, actions: [expect.stringMatching(/^Show in /), expect.stringMatching(/^Show in /), "Copy as Markdown", "Delete memory"] },
+		{ location: "remote", hostId: "remote-1", cloud: false, path: "notes.md", separators: 1, actions: ["Copy as Markdown", "Delete memory"] },
+		{ location: "cloud", hostId: undefined, cloud: true, path: "notes.md", separators: 2, actions: [expect.stringMatching(/^Show in /), "Copy as Markdown", "Download", "Delete memory"] },
 	])("separates only populated action groups for $location $path", async ({ hostId, cloud, path, separators, actions }) => {
 		const artifact: SessionArtifact = { kind: "file", name: path, path, size: 2, updatedAt: "2026-09-24T00:00:00Z" };
 		const currentSession = { ...session([artifact]), ...(cloud ? { cloud: { orgId: "org-1" } } : {}) } as WorkspaceSession;
@@ -1042,43 +1042,43 @@ describe("SessionArtifactsView", () => {
 		}
 	});
 
-	it("copies other artifact contents on a remote host without local reveal actions", async () => {
+	it("copies other memory contents on a remote host without local reveal actions", async () => {
 		const writeText = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
 		const other: SessionArtifact = { kind: "file", name: "data.json", path: "data.json", size: 2, updatedAt: "2026-09-24T00:00:00Z" };
 		renderView(<SessionArtifactsView hostId="remote-1" request={{ key: 1, path: "data.json" }} session={session([other])} />);
 
 		await userEvent.click(screen.getByRole("button", { name: "data.json" }));
-		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Version history", "Copy contents", "Delete artifact"]);
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Version history", "Copy contents", "Delete memory"]);
 		await userEvent.click(screen.getByRole("menuitem", { name: "Copy contents" }));
 
 		await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("contents of data.json"));
 		writeText.mockRestore();
 	});
 
-	it("deletes the open artifact after confirming", async () => {
+	it("deletes the open memory after confirming", async () => {
 		renderView(<SessionArtifactsView request={{ key: 1, path: "reports/plan.md" }} session={session()} />);
 
 		await userEvent.click(screen.getByRole("button", { name: "plan.md" }));
-		await userEvent.click(screen.getByRole("menuitem", { name: "Delete artifact" }));
+		await userEvent.click(screen.getByRole("menuitem", { name: "Delete memory" }));
 		const dialog = await screen.findByRole("dialog");
 		expect(dialog).toHaveTextContent("This permanently deletes plan.md");
 		expect(deleteArtifactMock).not.toHaveBeenCalled();
-		await userEvent.click(within(dialog).getByRole("button", { name: "Delete artifact" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Delete memory" }));
 
 		await vi.waitFor(() => expect(deleteArtifactMock).toHaveBeenCalledWith({ path: "reports/plan.md", sessionId: "sess-1", hostId: undefined }));
 		await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 	});
 
 	it("keeps the confirm open with the reason when the delete fails", async () => {
-		deleteArtifactMock.mockRejectedValue(new Error("artifact file not found"));
+		deleteArtifactMock.mockRejectedValue(new Error("memory file not found"));
 		renderView(<SessionArtifactsView request={{ key: 1, path: "notes.md" }} session={session()} />);
 
 		await userEvent.click(screen.getByRole("button", { name: "notes.md" }));
-		await userEvent.click(screen.getByRole("menuitem", { name: "Delete artifact" }));
+		await userEvent.click(screen.getByRole("menuitem", { name: "Delete memory" }));
 		const dialog = await screen.findByRole("dialog");
-		await userEvent.click(within(dialog).getByRole("button", { name: "Delete artifact" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Delete memory" }));
 
-		expect(await within(dialog).findByText("artifact file not found")).toBeInTheDocument();
+		expect(await within(dialog).findByText("memory file not found")).toBeInTheDocument();
 	});
 
 	it("offers only viewing on another member's cloud session", async () => {
@@ -1088,7 +1088,7 @@ describe("SessionArtifactsView", () => {
 		// The list's cards: no edit, delete or copy to this machine.
 		expect(screen.getAllByRole("button", { name: /^More actions:/ }).length).toBeGreaterThan(0);
 		expect(screen.queryByRole("button", { name: /^Edit file:/ })).toBeNull();
-		expect(screen.queryByRole("button", { name: /^Delete artifact:/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Delete memory:/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /^Open in / })).toBeNull();
 
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
@@ -1105,7 +1105,7 @@ describe("SessionArtifactsView", () => {
 		renderView(<SessionArtifactsView session={{ ...session(), cloud: { orgId: "org-1", createdByUserId: "me-1" } } as WorkspaceSession} />);
 
 		expect(screen.getAllByRole("button", { name: /^Edit file:/ }).length).toBeGreaterThan(0);
-		expect(screen.getAllByRole("button", { name: /^Delete artifact:/ }).length).toBeGreaterThan(0);
+		expect(screen.getAllByRole("button", { name: /^Delete memory:/ }).length).toBeGreaterThan(0);
 		expect(screen.getAllByRole("button", { name: /^Open in / })).toHaveLength(1);
 
 		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
@@ -1113,7 +1113,7 @@ describe("SessionArtifactsView", () => {
 		expect(viewer).toHaveAttribute("data-read-only", "false");
 		expect(viewer).toHaveAttribute("data-saves", "true");
 		await userEvent.click(screen.getByRole("button", { name: "notes.md" }));
-		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Version history", expect.stringMatching(/^Show in /), "Copy as Markdown", "Download", "Delete artifact"]);
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Version history", expect.stringMatching(/^Show in /), "Copy as Markdown", "Download", "Delete memory"]);
 		expect(screen.queryByText(/^View only\./)).toBeNull();
 	});
 
@@ -1122,9 +1122,9 @@ describe("SessionArtifactsView", () => {
 		deleteCloudArtifactMock.mockReset().mockRejectedValue(new CloudCpError("Only the person who started this session can change its files.", { status: 403, code: "artifact_not_owner" }));
 		renderView(<SessionArtifactsView session={{ ...session(), cloud: { orgId: "org-1" } } as WorkspaceSession} />);
 
-		await userEvent.click(screen.getByRole("button", { name: "Delete artifact: notes.md" }));
+		await userEvent.click(screen.getByRole("button", { name: "Delete memory: notes.md" }));
 		const dialog = screen.getByRole("dialog");
-		await userEvent.click(within(dialog).getByRole("button", { name: "Delete artifact" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Delete memory" }));
 
 		expect(await within(dialog).findByText("View only. Only the person who started this session can change, download or copy its files.")).toBeInTheDocument();
 	});
@@ -1144,10 +1144,10 @@ describe("SessionArtifactsView", () => {
 		renderView(<SessionArtifactsView request={{ key: 1, path: "notes.md" }} session={{ ...session(), cloud: { orgId: "org-1" } } as WorkspaceSession} />);
 
 		await userEvent.click(screen.getByRole("button", { name: "notes.md" }));
-		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Version history", expect.stringMatching(/^Show in /), "Copy as Markdown", "Download", "Delete artifact"]);
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Version history", expect.stringMatching(/^Show in /), "Copy as Markdown", "Download", "Delete memory"]);
 	});
 
-	it("opens a requested artifact and passes its feedback request through", () => {
+	it("opens a requested memory and passes its feedback request through", () => {
 		renderView(<SessionArtifactsView request={{ feedback: true, key: 7, path: "notes.md" }} session={session()} />);
 
 		const viewer = screen.getByTestId("artifact-view");

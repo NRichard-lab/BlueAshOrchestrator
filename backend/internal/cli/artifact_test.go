@@ -38,8 +38,8 @@ func TestArtifactAddPostsPathsAndSummarises(t *testing.T) {
 		t.Fatalf("paths = %v", got.Paths)
 	}
 	for _, want := range []string{
-		"Registered brand.html.",
-		"42 other files stay in the folder but won't be listed as artifacts.",
+		"Kept brand.html.",
+		"42 other files stay in the folder but won't be listed as this session's memories.",
 		"a.md, b.md, c.md, d.md, e.md and 1 more",
 	} {
 		if !strings.Contains(stdout, want) {
@@ -65,7 +65,7 @@ func TestArtifactAddValidation(t *testing.T) {
 
 func TestArtifactAddSummaryWithNothingElse(t *testing.T) {
 	got := artifactAddSummary(artifactRegisterResponse{Registered: []string{"a.md", "b.md"}})
-	if got != "Registered a.md, b.md.\n" {
+	if got != "Kept a.md, b.md.\n" {
 		t.Fatalf("summary = %q", got)
 	}
 	got = artifactAddSummary(artifactRegisterResponse{Registered: []string{"a.md"}, OtherFiles: 1})

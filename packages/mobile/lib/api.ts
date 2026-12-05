@@ -705,7 +705,7 @@ export function artifactStreamSource(cfg: ServerConfig, sessionId: string, path:
 /** The first `bytes` of an artifact as text, to tell a large text file from a binary one. */
 export async function getArtifactHead(cfg: ServerConfig, sessionId: string, path: string, bytes: number, init?: Pick<RequestInit, "signal">): Promise<string> {
 	const route = artifactFilePath(sessionId, path, { raw: true });
-	if (!route) throw new Error("This artifact's path can't be opened.");
+	if (!route) throw new Error("This memory's path can't be opened.");
 	const res = await req(cfg, route, { ...init, headers: { Range: `bytes=0-${Math.max(0, bytes - 1)}` } });
 	return res.text();
 }
@@ -787,7 +787,7 @@ export class ArtifactTextTooLargeError extends Error {
  */
 export async function getArtifactTextWithin(cfg: ServerConfig, sessionId: string, path: string, maxBytes: number, init?: Pick<RequestInit, "signal">): Promise<string> {
 	const route = /\.html?$/i.test(path) ? artifactFilePath(sessionId, path, { raw: true }) : artifactFilesPath(sessionId, path);
-	if (!route) throw new Error("This artifact's path can't be opened.");
+	if (!route) throw new Error("This memory's path can't be opened.");
 	const res = await req(cfg, route, { ...init, headers: { Range: `bytes=0-${maxBytes}` } });
 	const text = await res.text();
 	const total = res.status === 206 ? contentRangeTotal(res.headers.get("content-range")) : undefined;
@@ -799,7 +799,7 @@ export async function getArtifactTextWithin(cfg: ServerConfig, sessionId: string
 
 export async function getArtifactText(cfg: ServerConfig, sessionId: string, path: string, init?: Pick<RequestInit, "signal">): Promise<string> {
 	const route = /\.html?$/i.test(path) ? artifactFilePath(sessionId, path, { raw: true }) : artifactFilesPath(sessionId, path);
-	if (!route) throw new Error("This artifact's path can't be opened.");
+	if (!route) throw new Error("This memory's path can't be opened.");
 	const res = await req(cfg, route, init);
 	return res.text();
 }
@@ -807,7 +807,7 @@ export async function getArtifactText(cfg: ServerConfig, sessionId: string, path
 /** An HTML artifact as a page, with AO's theme bootstrap written in (see artifactFilesPath). */
 export async function getArtifactPage(cfg: ServerConfig, sessionId: string, path: string, init?: Pick<RequestInit, "signal">): Promise<string> {
 	const route = artifactFilesPath(sessionId, path);
-	if (!route) throw new Error("This artifact's path can't be opened.");
+	if (!route) throw new Error("This memory's path can't be opened.");
 	const res = await req(cfg, route, init);
 	return res.text();
 }

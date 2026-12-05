@@ -40,6 +40,7 @@ import { useArtifactShareFile, useReconciledShareLinks } from "./ShareArtifactPo
 import { ArtifactGalleryCard, type ArtifactCardSelection } from "./ArtifactGalleryCard";
 import { ArtifactShareMark } from "./ArtifactShareMark";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { MemoriesSetupNotice } from "./MemoriesSetupNotice";
 import { Checkbox } from "./ui/checkbox";
 import { ArtifactPreviewModal } from "./ArtifactPreviewModal";
 import { PageTopbar, PageTopbarTitle } from "./PageTopbar";
@@ -273,6 +274,7 @@ export function ArtifactsView() {
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
 			<PageTopbar lead={<PageTopbarTitle as="h1" icon={<Package className="size-icon-md" aria-hidden="true" />}>{t("artifacts.title")}</PageTopbarTitle>} />
+			<MemoriesSetupNotice />
 			<div className="shrink-0 pt-3 pr-4 pl-(--space-4_5)">
 				<div className="flex min-h-control-md items-center gap-2">
 					{hasArtifacts ? (

@@ -25,7 +25,7 @@ describe("useCreateArtifactSession for a cloud project", () => {
 		navigate.mockReset();
 	});
 
-	it("starts an artifact session with the project's worker agent", async () => {
+	it("starts a memory session with the project's worker agent", async () => {
 		cloud.getProject.mockResolvedValue({ project: { config: { worker: { agent: "codex" } } } });
 		const { result } = renderHook(() => useCreateArtifactSession(), { wrapper });
 		await act(() => result.current.create("p-1", "org-1"));

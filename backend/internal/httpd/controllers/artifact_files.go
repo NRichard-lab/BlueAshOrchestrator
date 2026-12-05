@@ -27,9 +27,9 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apispec"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	previewutil "github.com/aoagents/agent-orchestrator/backend/internal/preview"
 	"github.com/aoagents/agent-orchestrator/backend/internal/renderpage"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
 	"github.com/aoagents/agent-orchestrator/backend/internal/workspacewatch"
 )
 
@@ -157,7 +157,7 @@ func (c *SessionsController) streamArtifactChanges(w http.ResponseWriter, r *htt
 		envelope.WriteAPIError(w, r, http.StatusNotFound, "not_found", "ARTIFACT_DIR_NOT_FOUND", "artifact directory not found", nil)
 		return
 	}
-	changes, err := workspacewatch.WatchSkipping(r.Context(), dir, sessionartifacts.Skips)
+	changes, err := workspacewatch.WatchSkipping(r.Context(), dir, sessionfiles.Skips)
 	if err != nil {
 		envelope.WriteError(w, r, fmt.Errorf("watch artifact directory: %w", err))
 		return

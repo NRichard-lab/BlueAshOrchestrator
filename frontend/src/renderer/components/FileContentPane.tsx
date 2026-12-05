@@ -286,7 +286,7 @@ export function FileContentPane({
 					fileFingerprint: saved.fileFingerprint,
 					size: saved.size,
 				});
-				// The session's artifact list carries each file's modified time.
+				// The session's memory list carries each file's modified time.
 				await queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) });
 				setEditing(false);
 				setDraft("");

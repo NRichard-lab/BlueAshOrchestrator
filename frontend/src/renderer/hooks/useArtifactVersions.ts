@@ -120,7 +120,7 @@ export function useRestoreArtifactVersion({ cloud, hostId, path, rawUrl, session
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: sessionArtifactFileQueryOptions(sessionId, path, rawUrl).queryKey }),
 				queryClient.invalidateQueries({ queryKey: versionsKey(sessionId, path, hostId) }),
-				// The session's artifact list carries each file's modified time
+				// The session's memory list carries each file's modified time
 				// (and, for a cloud file, the link that changes with it).
 				queryClient.invalidateQueries({ queryKey: cloud ? cloudSessionsQueryKey : workspaceQueryKeyForHost(hostId) }),
 			]);

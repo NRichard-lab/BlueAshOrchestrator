@@ -2575,7 +2575,7 @@ describe("CloudSessionChatSurface", () => {
 		await expect(cloudWorkspaceFilePath("/etc/hosts", search)).resolves.toBeUndefined();
 	});
 
-	it("opens a file the agent just wrote to its artifact directory in Artifacts, before the session lists it", async () => {
+	it("opens a file the agent just wrote to its memory directory in Memories, before the session lists it", async () => {
 		// The file view reads through the checkout and refuses the artifact
 		// directory (HTTP 422), so the click never goes there, listed or not.
 		cloudMocks.listChatEvents.mockReset().mockResolvedValue({ events: [], hasMore: false, nextAfter: 0, hasOlder: false, nextBefore: CLOUD_CHAT_NEWEST });

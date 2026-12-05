@@ -31,12 +31,12 @@ describe("cloud session actions sheet", () => {
 		expect(groups[1].items[1]).toMatchObject({ action: "pull_requests", subtitle: "Pull request #42" });
 	});
 
-	it("opens the session's artifacts, as a local session's, once there are some", () => {
+	it("opens the session's memories, as a local session's, once there are some", () => {
 		const open = (artifactCount?: number) => cloudSessionMenuGroups({ terminated: false, pinned: false, canShowAgentTerminal: false, artifactCount })[0].items.map((item) => [item.label, item.subtitle]);
-		expect(open(3)).toContainEqual(["Artifacts", "3 files"]);
-		expect(open(1)).toContainEqual(["Artifacts", "1 file"]);
-		expect(open(0).map(([label]) => label)).not.toContain("Artifacts");
-		expect(open(undefined).map(([label]) => label)).not.toContain("Artifacts");
+		expect(open(3)).toContainEqual(["Memories", "3 files"]);
+		expect(open(1)).toContainEqual(["Memories", "1 file"]);
+		expect(open(0).map(([label]) => label)).not.toContain("Memories");
+		expect(open(undefined).map(([label]) => label)).not.toContain("Memories");
 	});
 
 	// As a local chat's sheet: the switch sits with the session, above Archive,

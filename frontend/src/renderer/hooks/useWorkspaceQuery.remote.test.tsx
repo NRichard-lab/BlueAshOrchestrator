@@ -150,7 +150,7 @@ it("keeps a host's registered projects visible when its sessions request fails",
 	expect(result.current.data[0]).toEqual(expect.objectContaining({ hostId: "box-a", id: "project-1" }));
 });
 
-it("maps remote artifact raw reads through the host proxy", async () => {
+it("maps remote memory raw reads through the host proxy", async () => {
 	await prepareTwoHosts();
 	const rawUrl = "http://ao-preview-artifact.onuxg43jn5xc2mi.localhost:3001/docs/report.md?raw=true";
 	const mapped = "http://ao-preview-token.localhost:4000/docs/report.md?raw=true";
@@ -166,7 +166,7 @@ it("maps remote artifact raw reads through the host proxy", async () => {
 	expect(remotePreviewUrl).toHaveBeenCalledWith("box-a", "session-1", rawUrl);
 });
 
-it("never keeps a remote daemon's inline artifact origin, which here would name this computer", async () => {
+it("never keeps a remote daemon's inline memory origin, which here would name this computer", async () => {
 	await prepareTwoHosts();
 	remotePreviewUrl.mockResolvedValue("http://ao-preview-token.localhost:4000/q3/report.html?raw=true");
 	vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {

@@ -484,7 +484,7 @@ function decodeArtifactText(bytes: Uint8Array, truncated: boolean): { binary: bo
 	}
 }
 
-export function sessionArtifactFileQueryOptions(sessionId: string, path: string, rawUrl: string | undefined, errorMessage = "Unable to load artifact", cloud = false): UseQueryOptions<WorkspaceFileDetail> {
+export function sessionArtifactFileQueryOptions(sessionId: string, path: string, rawUrl: string | undefined, errorMessage = "Unable to load memory", cloud = false): UseQueryOptions<WorkspaceFileDetail> {
 	return {
 		queryKey: ["session-artifact-file", rawUrl ?? "", sessionId, path],
 		queryFn: () => fetchSessionArtifactFile(sessionId, path, rawUrl, errorMessage, cloud),
@@ -726,7 +726,7 @@ export function sessionSourceFileRevisionQueryOptions({
 	return {
 		queryKey: ["session-source-file-revision", sessionId, "artifact", side, path] as const,
 		queryFn: (): Promise<WorkspaceFileRevision> => {
-			throw new Error("Artifact sources do not support file revisions");
+			throw new Error("Memory sources do not support file revisions");
 		},
 	};
 }
@@ -774,8 +774,8 @@ export async function updateSessionArtifactFile({
 		params: { path: { sessionId } },
 		body: { content, expectedFileFingerprint, path },
 	});
-	if (error) throw apiErrorException(error, "Unable to save artifact");
-	if (!data) throw new Error("Unable to save artifact");
+	if (error) throw apiErrorException(error, "Unable to save memory");
+	if (!data) throw new Error("Unable to save memory");
 	return data;
 }
 
@@ -784,7 +784,7 @@ export async function deleteSessionArtifactFile({ path, sessionId, hostId }: { p
 	const { error } = await clientForSessionHost(hostId).DELETE("/api/v1/sessions/{sessionId}/artifact-files", {
 		params: { path: { sessionId }, query: { path } },
 	});
-	if (error) throw apiErrorException(error, "Unable to delete artifact");
+	if (error) throw apiErrorException(error, "Unable to delete memory");
 }
 
 export function sessionWorkspaceSearchQueryOptions(

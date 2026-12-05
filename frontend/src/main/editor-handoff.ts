@@ -181,15 +181,15 @@ async function artifactFilePath(
 	relativePath: string,
 ): Promise<string> {
 	if (typeof relativePath !== "string" || !relativePath.trim() || api.isAbsolute(relativePath)) {
-		throw new Error("That artifact is not valid.");
+		throw new Error("That memory is not valid.");
 	}
 	const filePath = api.resolve(artifactDir, relativePath);
-	if (!isInside(api, artifactDir, filePath)) throw new Error("That artifact is not valid.");
+	if (!isInside(api, artifactDir, filePath)) throw new Error("That memory is not valid.");
 	const realDir = await realPath(artifactDir);
 	const realFile = await realPath(filePath).catch(() => {
-		throw new Error("That artifact no longer exists.");
+		throw new Error("That memory no longer exists.");
 	});
-	if (!isInside(api, realDir, realFile)) throw new Error("That artifact is not valid.");
+	if (!isInside(api, realDir, realFile)) throw new Error("That memory is not valid.");
 	return realFile;
 }
 

@@ -62,7 +62,7 @@ export type SessionOutputType = "none" | "pr" | "artifact" | "pr_artifact";
 export type ArtifactKind = "html" | "markdown" | "file";
 
 /**
- * One file present in a session's artifact directory, mirroring the daemon's
+ * One file present in a session's memory directory, mirroring the daemon's
  * SessionArtifact wire shape. `previewUrl` is only set for `html` artifacts,
  * which route through the existing Browser preview flow; `markdown`/`file`
  * artifacts have no preview URL and open in the Files inspector instead.
@@ -85,7 +85,7 @@ export type SessionArtifact = {
 	inlineUrl?: string;
 	size: number;
 	updatedAt: string;
-	/** Set on a file the agent registered with `ao artifact add`. */
+	/** Set on a file the agent registered with `ao memory add`. */
 	registered?: boolean;
 	/** The paths the artifact had before it was renamed, latest last. */
 	previousPaths?: string[];

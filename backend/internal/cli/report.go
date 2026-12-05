@@ -44,7 +44,9 @@ func newReportCommand(ctx *commandContext) *cobra.Command {
 	}}
 	f := cmd.Flags()
 	f.StringVar(&o.note, "note", "", "Structured state note")
-	f.StringArrayVar(&o.artifacts, "artifact", nil, "Attach an opaque artifact reference (repeatable)")
+	f.StringArrayVar(&o.artifacts, "memory", nil, "Attach a kept file from this session's memory folder (repeatable)")
+	f.StringArrayVar(&o.artifacts, "artifact", nil, "Renamed: use --memory")
+	_ = f.MarkHidden("artifact")
 	f.StringArrayVar(&o.prsCreated, "pr-created", nil, "Attach a created GitHub PR or GitLab MR (repeatable)")
 	f.StringArrayVar(&o.prsReviewed, "pr-reviewed", nil, "Attach a reviewed GitHub PR or GitLab MR (repeatable)")
 	f.BoolVar(&o.checkpoint, "checkpoint", false, "Report a checkpoint")

@@ -60,7 +60,7 @@ it("stops missing workspace requests by session and allows explicit recovery", a
 	}
 });
 
-it.each(["image.png", "video.webm", "audio.mp3"])("loads %s metadata from a GET-only artifact route and cancels the body", async (path) => {
+it.each(["image.png", "video.webm", "audio.mp3"])("loads %s metadata from a GET-only memory route and cancels the body", async (path) => {
 	const requests: { method: string | undefined; url: string | undefined }[] = [];
 	let cancelled = false;
 	const modified = "Wed, 14 Oct 2026 12:00:00 GMT";
@@ -106,7 +106,7 @@ it.for([
 	const requests: string[] = [];
 	const daemon = createServer((request, response) => {
 		requests.push(request.url ?? "");
-		response.end("# The AO artifact");
+		response.end("# The AO memory");
 	});
 	let competingRequests = 0;
 	const competitor = createServer((_request, response) => {
@@ -176,7 +176,7 @@ it.for([
 
 		const detail = await client.fetchQuery(sessionArtifactFileQueryOptions("session-1", artifactPath, rawUrl));
 
-		expect(detail.content).toBe("# The AO artifact");
+		expect(detail.content).toBe("# The AO memory");
 		expect(detail.editable).toBe(true);
 		expect(detail.fileFingerprint).toMatch(/^[a-f0-9]{64}$/);
 		expect(requests).toEqual([`/api/v1/sessions/session-1/preview/files/${escapedPath}?source=artifact&raw=true`]);
@@ -187,7 +187,7 @@ it.for([
 		client.clear();
 		fetch.mockClear();
 		setApiBaseUrl(null);
-		await expect(client.fetchQuery(sessionArtifactFileQueryOptions("session-1", artifactPath, rawUrl))).rejects.toThrow("Unable to load artifact");
+		await expect(client.fetchQuery(sessionArtifactFileQueryOptions("session-1", artifactPath, rawUrl))).rejects.toThrow("Unable to load memory");
 		expect(fetch).not.toHaveBeenCalled();
 	} finally {
 		daemonListen.mockRestore();

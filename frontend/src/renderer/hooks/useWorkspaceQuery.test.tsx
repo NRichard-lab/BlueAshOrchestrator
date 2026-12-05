@@ -110,7 +110,7 @@ describe("cloud sessions shared with this person", () => {
 		listSharedProjectsMock.mockResolvedValue({ shared: [{ grant: { role: "viewer" }, project: sharedProject, sharedByName: "Owner" }] });
 	});
 
-	it("reads each shared session's artifact files, so a guest sees them", async () => {
+	it("reads each shared session's memory files, so a guest sees them", async () => {
 		listSharedProjectSessionsMock.mockResolvedValue({
 			sessions: [sharedSession("with-files", 1), sharedSession("no-files", 0), sharedSession("older-control-plane")],
 		});
@@ -214,7 +214,7 @@ describe("useWorkspaceQuery", () => {
 		expect(captureRendererEventMock).not.toHaveBeenCalled();
 	});
 
-	it("keeps each artifact's inline URL, which the chat frames an HTML artifact from", async () => {
+	it("keeps each memory's inline URL, which the chat frames an HTML memory from", async () => {
 		const inlineUrl = "http://ao-inline-artifact.x.localhost:3001/q3/report.html";
 		respondWith({
 			projects: { data: { projects: [{ id: "p1", name: "Project", path: "/tmp/project" }] } },
@@ -227,7 +227,7 @@ describe("useWorkspaceQuery", () => {
 		expect(result.current.data?.[0].sessions[0].artifactFiles?.[0]).toMatchObject({ path: "q3/report.html", inlineUrl });
 	});
 
-	it("keeps a published artifact's public link, which the Artifacts list marks it by", async () => {
+	it("keeps a published memory's public link, which the Memories list marks it by", async () => {
 		const shareUrl = "https://viewer.test/artifact/abc";
 		respondWith({
 			projects: { data: { projects: [{ id: "p1", name: "Project", path: "/tmp/project" }] } },

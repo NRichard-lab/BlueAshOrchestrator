@@ -995,7 +995,7 @@ describe("the blank palette", () => {
 		expect(byId(buildCommands({ workspaces: withArchived })).get("global-archived-sessions")?.action).toEqual({ kind: "open-archive" });
 	});
 
-	it("reaches the sidebar's Automations and Artifacts pages", () => {
+	it("reaches the sidebar's Automations and Memories pages", () => {
 		const items = byId(buildCommands({ workspaces: workspaces() }));
 		expect(items.get("global-automations")?.action).toEqual({ kind: "navigate", target: { to: "/automations" } });
 		expect(items.get("global-artifacts")?.action).toEqual({ kind: "navigate", target: { to: "/artifacts" } });

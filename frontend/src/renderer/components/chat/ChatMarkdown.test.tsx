@@ -503,7 +503,7 @@ describe("ChatMarkdown", () => {
 		["`/tmp/ao/artifacts/worker-1/plans/q3.md`", "ao://sessions/project/worker-1/artifacts/plans/q3.md"],
 		["`worker-1/plans/my plan.md`", "ao://sessions/project/worker-1/artifacts/plans/my%20plan.md"],
 		["`/tmp/ao data/artifacts/worker-1/plans/my plan.md`", "ao://sessions/project/worker-1/artifacts/plans/my%20plan.md"],
-	])("links inline code naming a listed session artifact: %s", async (text, href) => {
+	])("links inline code naming a listed session memory: %s", async (text, href) => {
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "plan.md" }, { path: "plans/q3.md" }, { path: "plans/my plan.md" }] }] }];
 		const onSessionLinkOpen = vi.fn();
 		renderWithSessionLinkHandler(text, onSessionLinkOpen);
@@ -513,7 +513,7 @@ describe("ChatMarkdown", () => {
 		expect(onSessionLinkOpen).toHaveBeenCalledWith(href);
 	});
 
-	it("offers path actions on an absolute artifact reference while preserving its artifact link", async () => {
+	it("offers path actions on an absolute memory reference while preserving its memory link", async () => {
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "plan.md" }] }] }];
 		const copy = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
 		const open = vi.fn();
@@ -527,7 +527,7 @@ describe("ChatMarkdown", () => {
 		copy.mockRestore();
 	});
 
-	it("opens a Markdown link to a listed artifact's file as that artifact, not as a workspace file", async () => {
+	it("opens a Markdown link to a listed memory's file as that memory, not as a workspace file", async () => {
 		// A Cloud agent links the file it wrote under the worker's artifact
 		// directory; the file view cannot read outside the checkout (422).
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "conductor-migration-guide.md" }] }] }];
@@ -543,7 +543,7 @@ describe("ChatMarkdown", () => {
 		expect(onFileOpen).not.toHaveBeenCalled();
 	});
 
-	it("opens a Markdown link to a listed artifact whose name Markdown percent-encodes", async () => {
+	it("opens a Markdown link to a listed memory whose name Markdown percent-encodes", async () => {
 		// Markdown percent-encodes a link's target, so a space or a non-ASCII
 		// letter in the file name arrives as %20 or %C3%A9; the listed path is
 		// the name as written.
@@ -560,7 +560,7 @@ describe("ChatMarkdown", () => {
 		expect(onFileOpen).not.toHaveBeenCalled();
 	});
 
-	it("matches a listed artifact whose name itself contains a percent escape", () => {
+	it("matches a listed memory whose name itself contains a percent escape", () => {
 		// A file literally named "50%25-done.md": Markdown keeps a valid escape as
 		// written, so the target matches as it is, before any decoding.
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "50%25-done.md" }] }] }];
@@ -570,7 +570,7 @@ describe("ChatMarkdown", () => {
 		expect(screen.getByRole("link", { name: "half" })).toHaveAttribute("href", "ao://sessions/project/worker-1/artifacts/50%2525-done.md");
 	});
 
-	it("leaves a Markdown link to an unlisted artifact path as a file link", async () => {
+	it("leaves a Markdown link to an unlisted memory path as a file link", async () => {
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "plan.md" }] }] }];
 		const onSessionLinkOpen = vi.fn();
 		renderWithQueries(<ChatLinkProvider onSessionLinkOpen={onSessionLinkOpen} onFileOpen={vi.fn()}>
@@ -580,7 +580,7 @@ describe("ChatMarkdown", () => {
 		expect(onSessionLinkOpen).not.toHaveBeenCalled();
 	});
 
-	it("keeps a Markdown link to a listed artifact's file inert in safe-origin text", () => {
+	it("keeps a Markdown link to a listed memory's file inert in safe-origin text", () => {
 		// Automation reports, review comments and other agents' messages link only
 		// what they wrote as an ao:// link; their file links stay text.
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "guide.md" }] }] }];
@@ -592,7 +592,7 @@ describe("ChatMarkdown", () => {
 		expect(screen.getByRole("link", { name: "the guide" })).toHaveAttribute("href", "ao://sessions/project/worker-1/artifacts/guide.md");
 	});
 
-	it("opens a listed artifact's file linked with a line, a query or a Windows path as that artifact", () => {
+	it("opens a listed memory's file linked with a line, a query or a Windows path as that memory", () => {
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "plan.md" }] }] }];
 		renderWithQueries(<ChatLinkProvider onSessionLinkOpen={vi.fn()} onFileOpen={vi.fn()}>
 			<ChatMarkdown text={"[line](/workspace/.ao/worker/artifacts/worker-1/plan.md#L10), [raw](/workspace/.ao/worker/artifacts/worker-1/plan.md?raw) and [windows](C:\\ao\\artifacts\\worker-1\\plan.md)"} />
@@ -602,7 +602,7 @@ describe("ChatMarkdown", () => {
 		}
 	});
 
-	it("keeps the linked file's path actions on a link opened as an artifact", async () => {
+	it("keeps the linked file's path actions on a link opened as a memory", async () => {
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "guide.md" }] }] }];
 		const copy = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
 		try {
@@ -619,7 +619,7 @@ describe("ChatMarkdown", () => {
 		}
 	});
 
-	it("keeps a listed artifact's file link a file link in a chat that cannot open artifact links", async () => {
+	it("keeps a listed memory's file link a file link in a chat that cannot open memory links", async () => {
 		// A new chat or a starting orchestrator has no session link handler: an
 		// artifact link there would do nothing when clicked.
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "guide.md" }] }] }];
@@ -633,7 +633,7 @@ describe("ChatMarkdown", () => {
 		expect(onFileOpen).toHaveBeenCalledExactlyOnceWith("/workspace/.ao/worker/artifacts/worker-1/guide.md");
 	});
 
-	it("renders a link to an artifact's file without a query client, as a file link", () => {
+	it("renders a link to a memory's file without a query client, as a file link", () => {
 		// An isolated tree (a test, another root) has no query client to read
 		// the session list with; the link stays what it was written as.
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "guide.md" }] }] }];
@@ -665,7 +665,7 @@ describe("ChatMarkdown", () => {
 		expect(linkSource.reads).toBe(readsForOne);
 	});
 
-	it("opens a file in this session's artifact directory with the file opener, an HTML page too", async () => {
+	it("opens a file in this session's memory directory with the file opener, an HTML page too", async () => {
 		// The file opener shows it in Artifacts, listed or not; the Browser
 		// cannot show a Cloud sandbox file, so the click would do nothing.
 		const onLinkOpen = vi.fn();
@@ -684,7 +684,7 @@ describe("ChatMarkdown", () => {
 		expect(onFileOpen).toHaveBeenCalledTimes(2);
 	});
 
-	it("opens an HTML page in this session's artifact directory with the file opener when a workspace file shares its name", async () => {
+	it("opens an HTML page in this session's memory directory with the file opener when a workspace file shares its name", async () => {
 		// A Cloud chat's file list holds the checkout's top-level files once "@"
 		// is used; an artifact named like one of them is still the artifact.
 		const onLinkOpen = vi.fn();
@@ -697,7 +697,7 @@ describe("ChatMarkdown", () => {
 		expect(onLinkOpen).not.toHaveBeenCalled();
 	});
 
-	it("opens this session's artifact by the link's file path: no query or fragment, an encoded # or ? kept", async () => {
+	it("opens this session's memory by the link's file path: no query or fragment, an encoded # or ? kept", async () => {
 		// A link's query and fragment are cut while its target is still encoded,
 		// so a name's own "#" or "?" (written %23, %3F) is not taken for one.
 		const onFileOpen = vi.fn();
@@ -712,7 +712,7 @@ describe("ChatMarkdown", () => {
 		]);
 	});
 
-	it("leaves inline code naming an unlisted artifact as plain code", () => {
+	it("leaves inline code naming an unlisted memory as plain code", () => {
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "plan.md" }] }] }];
 		renderWithSessionLinkHandler("`worker-1/other.md` and `/tmp/ao/artifacts/worker-2/plan.md`", vi.fn());
 		expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -722,13 +722,13 @@ describe("ChatMarkdown", () => {
 	it.each([
 		["`worker-1/plan.md`"],
 		["[`plan.md`](ao://sessions/project/worker-1/artifacts/plan.md)"],
-	])("names a linked artifact in the UI font, not as code: %s", (text) => {
+	])("names a linked memory in the UI font, not as code: %s", (text) => {
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "plan.md" }] }] }];
 		renderWithSessionLinkHandler(text, vi.fn());
 		expect(screen.getByRole("link").querySelector("code")).toBeNull();
 	});
 
-	it.each(["text", "element"])("keeps an unlisted artifact's %s children renderable and copyable", async (kind) => {
+	it.each(["text", "element"])("keeps an unlisted memory's %s children renderable and copyable", async (kind) => {
 		linkSource.workspaces = [];
 		const copy = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
 		try {
@@ -743,7 +743,7 @@ describe("ChatMarkdown", () => {
 		}
 	});
 
-	it("links an artifact named with a # or ? in inline code and in a worker report, by its whole name", () => {
+	it("links a memory named with a # or ? in inline code and in a worker report, by its whole name", () => {
 		// Inline code and a report's artifact line are file paths, not link
 		// targets: "#" and "?" there are part of the name.
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "issue#42.md" }, { path: "why?.md" }] }] }];
@@ -758,7 +758,7 @@ describe("ChatMarkdown", () => {
 		expect(screen.getByRole("link", { name: "issue#42.md" })).toHaveAttribute("href", "ao://sessions/project/worker-1/artifacts/issue%2342.md");
 	});
 
-	it("links an inline artifact path once a workspace refresh lists it, and unlinks it when it goes", () => {
+	it("links an inline memory path once a workspace refresh lists it, and unlinks it when it goes", () => {
 		linkSource.workspaces = [];
 		// The same children each time, as a re-render of unchanged markdown passes.
 		const children = <code>plan.md</code>;
@@ -776,7 +776,7 @@ describe("ChatMarkdown", () => {
 		expect(screen.getByText("plan.md")).toBeInTheDocument();
 	});
 
-	it("keeps a worker report renderable when its artifact is removed from the catalog", async () => {
+	it("keeps a worker report renderable when its memory is removed from the catalog", async () => {
 		linkSource.workspaces = [{ id: "project", sessions: [{ id: "worker-1", artifactFiles: [{ path: "plan.md" }] }] }];
 		const copy = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
 		const report = () => <ChatLinkProvider onSessionLinkOpen={vi.fn()}><WorkerUpdateRows updates={[{

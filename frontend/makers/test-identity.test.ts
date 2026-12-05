@@ -21,6 +21,8 @@ describe("test identity", () => {
 			expect(v.toLowerCase()).not.toBe("dev.agent-orchestrator.desktop");
 			expect(v.toLowerCase()).not.toBe("orchestrator.inc");
 			expect(v).not.toBe("agent-orchestrator-updater");
+			// The BlueAshAI profile's identities too: that is the product installed on release machines.
+			for (const taken of ["blueashai", "ai.blueash.desktop", "blueashai-updater"]) expect(v.toLowerCase()).not.toBe(taken);
 		}
 		expect(id!.installerArtifactName).toContain("${version}");
 	});

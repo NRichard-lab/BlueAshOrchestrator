@@ -187,7 +187,7 @@ describe("startRemoteProxy", () => {
 		expect(legacy.headers.get("content-security-policy")).toBe(`${appPolicy}, ${sandbox}`);
 	});
 
-	it("serves authenticated artifact files and sibling assets without replacing an app preview", async () => {
+	it("serves authenticated memory files and sibling assets without replacing an app preview", async () => {
 		const { port, seen } = await startUpstream(() => ({ status: 200, body: "artifact", headers: { "set-cookie": "secret=1" } }));
 		proxy = await startRemoteProxy({ label: "box", url: `http://127.0.0.1:${port}/ao`, password: "pw" });
 		const app = proxy.previewUrl("ao-1", "http://localhost:5173/");

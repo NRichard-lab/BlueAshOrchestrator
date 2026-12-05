@@ -11,6 +11,8 @@ const displayAttributes = new Set(["alt", "aria-label", "placeholder", "title"])
 const approvedLiterals: Record<string, readonly string[]> = {
 	"components/BrowserPanel.tsx": [
 		"Orchestrator Preview",
+		// The static demo preview's heading, after the product name.
+		"Preview",
 		"Demo app preview",
 		"The worker exposed a local Vite app with",
 		"ao preview",
@@ -31,6 +33,8 @@ const approvedLiterals: Record<string, readonly string[]> = {
 	"components/QuitConfirmDialog.tsx": ["Esc"],
 	"components/RemoteDirectoryPicker.tsx": ["/home/you/code"],
 	"components/SessionInspector.tsx": ["PR #"],
+	// Example values in the add-endpoint fields: an id, a name and an address, not prose.
+	"components/settings/LocalProvidersSection.tsx": ["model-id", "bionic", "http://127.0.0.1:1234"],
 	"components/Sidebar.tsx": ["Orchestrator", "daemon"],
 	"components/TitlebarNav.tsx": ["Orchestrator"],
 	"components/WindowTitlebar.tsx": [

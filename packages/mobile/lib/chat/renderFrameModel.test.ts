@@ -73,7 +73,7 @@ describe("readArtifactRef", () => {
 		});
 	});
 
-	it("ignores other events and paths that could leave the artifact folder", () => {
+	it("ignores other events and paths that could leave the memory folder", () => {
 		expect(readArtifactRef({ event: "render", artifact: { path: "a.html", name: "a" } } as never)).toBeUndefined();
 		expect(readArtifactRef({ event: "artifact", artifact: { path: "../secret.html", name: "x" } } as never)).toBeUndefined();
 		expect(readArtifactRef({ event: "artifact" } as never)).toBeUndefined();

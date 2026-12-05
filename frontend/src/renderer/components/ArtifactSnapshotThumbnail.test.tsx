@@ -113,7 +113,7 @@ describe("ArtifactSnapshotThumbnail", () => {
 		expect(mocks.request).toHaveBeenCalledTimes(1);
 	});
 
-	it("renders another host's artifact live, even with the *.localhost URL the remote proxy gives it", async () => {
+	it("renders another host's memory live, even with the *.localhost URL the remote proxy gives it", async () => {
 		const { container } = render(<ArtifactSnapshotThumbnail row={row({ path: "remote.md", hostId: "host-2", rawUrl: "http://ao-preview-abc123.localhost:4100/api/v1/sessions/s1/preview/files/remote.md" })} />);
 		expect(screen.getByTestId("live-thumbnail")).toBeTruthy();
 		expect(container.querySelector("img")).toBeNull();

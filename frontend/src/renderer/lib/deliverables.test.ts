@@ -30,7 +30,7 @@ describe("deliverableArtifacts", () => {
 		expect(paths(deliverableArtifacts(files))).toEqual(["site/index.html", "site/a.png"]);
 	});
 
-	it("lists one page with 50 linked images as one artifact", () => {
+	it("lists one page with 50 linked images as one memory", () => {
 		const images = Array.from({ length: 50 }, (_, index) => file(`assets/${index}.png`));
 		expect(paths(deliverableArtifacts([file("brand.html", { registered: true }), ...images]))).toEqual(["brand.html"]);
 	});

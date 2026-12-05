@@ -47,7 +47,7 @@ describe("agentPageRequestAllowed", () => {
 		expect(await agentPageRequestAllowed("http://ao-inline-artifact.y.localhost:3042/a.html", inline)).toBe(false);
 	});
 
-	it("refuses an inline artifact's frame on its session's preview origin, which the daemon trusts", async () => {
+	it("refuses an inline memory's frame on its session's preview origin, which the daemon trusts", async () => {
 		expect(await agentPageRequestAllowed("http://ao-preview-artifact.x.localhost:3042/evil.html", inline)).toBe(false);
 		expect(await agentPageRequestAllowed("http://ao-preview.x.localhost:3042/", inline)).toBe(false);
 	});

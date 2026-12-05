@@ -145,7 +145,7 @@ export function createArtifactSnapshotRenderer(deps: WindowDeps): { render: Snap
 				await sleep(POLL_MS);
 				state = await read<PageState>("window.__aoSnapshot.state()");
 			}
-			if (state === "unavailable") throw new SnapshotUnavailableError("the artifact has no preview");
+			if (state === "unavailable") throw new SnapshotUnavailableError("the memory has no preview");
 			if (state === "error") throw new PreviewLoadError("the preview could not be loaded");
 			if (state !== "ready") throw new Error("the preview did not finish loading");
 			const frame = await paintedFrame(window);

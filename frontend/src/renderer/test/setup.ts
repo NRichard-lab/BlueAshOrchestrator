@@ -167,6 +167,7 @@ if (typeof window !== "undefined") {
 				restartRequired: true,
 			}),
 			chooseDirectory: async () => null,
+			openMemoriesPath: async () => undefined,
 			checkGitRepository: async () => true,
 			openExternal: async () => undefined,
 			showPrivacyGuide: async () => undefined,

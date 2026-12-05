@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // ReconcileSessionOutputType recomputes a session's durable OutputType from
@@ -47,7 +47,7 @@ func (m *Manager) ReconcileSessionOutputType(ctx context.Context, id domain.Sess
 	artifactDir := rec.Metadata.ArtifactDir
 	backfilled := false
 	if artifactDir == "" {
-		if dir := sessionartifacts.Dir(m.dataDir, id); dir != "" {
+		if dir := sessionfiles.Dir(m.dataDir, id); dir != "" {
 			artifactDir = dir
 			backfilled = true
 		}
@@ -56,11 +56,11 @@ func (m *Manager) ReconcileSessionOutputType(ctx context.Context, id domain.Sess
 	if err != nil {
 		return err
 	}
-	artifacts, err := sessionartifacts.List(ctx, artifactDir)
+	artifacts, err := sessionfiles.List(ctx, artifactDir)
 	if err != nil {
 		return err
 	}
-	next := sessionartifacts.DeriveOutputType(len(prs), len(artifacts))
+	next := sessionfiles.DeriveOutputType(len(prs), len(artifacts))
 	if next == rec.OutputType && !backfilled {
 		return nil
 	}

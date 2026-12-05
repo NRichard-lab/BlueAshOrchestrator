@@ -11,7 +11,7 @@ type Fetched = { sessionId: string; artifacts: SessionArtifact[] };
 const UNLISTED_POLL_MS = 10_000;
 
 /**
- * One session's artifacts, newest first. The board's poll keeps a listed
+ * One session's memories, newest first. The board's poll keeps a listed
  * session's row current; the session is also read directly, for one the board
  * does not list (an orchestrator) and so a pull-to-refresh answers at once.
  * For a session the board does not list, the direct read runs again when the

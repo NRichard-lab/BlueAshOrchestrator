@@ -12,9 +12,9 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/attachmentstore"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	previewutil "github.com/aoagents/agent-orchestrator/backend/internal/preview"
 	reportsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/report"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
 )
 
 var _ reportsvc.ArtifactRecorder = (*Service)(nil)
@@ -35,8 +35,8 @@ func (s *Service) recordReportedArtifact(ctx context.Context, id domain.SessionI
 	if err != nil {
 		return err
 	}
-	dir := cmp.Or(record.Metadata.ArtifactDir, sessionartifacts.Dir(s.dataDir, id))
-	rel, ok := sessionartifacts.RelPath(dir, reference)
+	dir := cmp.Or(record.Metadata.ArtifactDir, sessionfiles.Dir(s.dataDir, id))
+	rel, ok := sessionfiles.RelPath(dir, reference)
 	if !ok {
 		return errors.New("not in the session's artifact directory")
 	}

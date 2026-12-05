@@ -120,7 +120,7 @@ describe("subscribeArtifactFileChanges", () => {
 		expect(EventSourceStub.instances).toHaveLength(1);
 	});
 
-	it("rereads only that session's artifact files when one changes", () => {
+	it("rereads only that session's memory files when one changes", () => {
 		const { client, fileRefreshes, listRefreshes } = fakeQueryClient();
 		const unsubscribe = subscribe("ao-1", client);
 		const stream = EventSourceStub.instances[0];

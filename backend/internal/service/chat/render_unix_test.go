@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // A FIFO under the render's name must not hang the same-bytes check.
@@ -20,7 +20,7 @@ func TestSaveRenderAsArtifactSkipsAFIFOWithoutBlocking(t *testing.T) {
 	if err := h.renders.PutRender(ctx, testSession, "r1", []byte("<p>x</p>")); err != nil {
 		t.Fatal(err)
 	}
-	dir := sessionartifacts.Dir(h.rendersDir, testSession)
+	dir := sessionfiles.Dir(h.rendersDir, testSession)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

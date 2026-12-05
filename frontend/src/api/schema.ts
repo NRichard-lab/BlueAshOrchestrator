@@ -1683,6 +1683,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/local-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List local model endpoints and probe each one */
+        get: operations["listLocalProviders"];
+        put?: never;
+        /** Add a local model endpoint */
+        post: operations["addLocalProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/local-providers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a local model endpoint */
+        delete: operations["removeLocalProvider"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/local-providers/harness-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read which endpoint and model the Local harness runs on */
+        get: operations["getLocalHarnessLink"];
+        /** Link the Local harness to an endpoint and model */
+        put: operations["setLocalHarnessLink"];
+        post?: never;
+        /** Unlink the Local harness */
+        delete: operations["clearLocalHarnessLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mobile/browser-control": {
         parameters: {
             query?: never;
@@ -6217,6 +6271,11 @@ export interface components {
         ContainerReapConfig: {
             disabled?: boolean;
         };
+        ControllersAddLocalProviderRequest: {
+            baseUrl: string;
+            kind: string;
+            name: string;
+        };
         ControllersBrowserChromeChannel: {
             available: boolean;
             manifestPath: string;
@@ -6263,6 +6322,42 @@ export interface components {
         ControllersKillSessionRequest: {
             callerSessionId?: string;
             deleteArtifacts?: boolean;
+        };
+        ControllersLocalHarnessLink: {
+            endpointName?: string;
+            harness: string;
+            hasApiKey: boolean;
+            linked: boolean;
+            model?: string;
+            openCodeModel?: string;
+            requires: string;
+        };
+        ControllersLocalProvider: {
+            baseUrl: string;
+            builtin: boolean;
+            error?: string;
+            harnessEnv: string;
+            kind: string;
+            models?: string[];
+            name: string;
+            reachable: boolean;
+        };
+        ControllersLocalProviderError: {
+            error: string;
+        };
+        ControllersLocalProviderPreset: {
+            baseUrl: string;
+            kind: string;
+            name: string;
+        };
+        ControllersLocalProvidersResponse: {
+            endpoints: components["schemas"]["ControllersLocalProvider"][];
+            harnessLink: components["schemas"]["ControllersLocalHarnessLink"];
+            notes: {
+                [key: string]: string;
+            } | null;
+            presets: components["schemas"]["ControllersLocalProviderPreset"][];
+            probedAt: string;
         };
         ControllersPairDeviceRequest: {
             /** @description Name shown in the host's device list. */
@@ -6377,6 +6472,11 @@ export interface components {
             kind: "session" | "terminal" | "reviewer" | "file";
             /** @description The tab's label. */
             title: string;
+        };
+        ControllersPutLocalHarnessLinkRequest: {
+            apiKey: string;
+            endpointName: string;
+            model: string;
         };
         ControllersRemoteHostAccountTokenResponse: {
             hostId: string;
@@ -15242,6 +15342,169 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLocalProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalProvidersResponse"];
+                };
+            };
+        };
+    };
+    addLocalProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControllersAddLocalProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalProvider"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalProviderError"];
+                };
+            };
+        };
+    };
+    removeLocalProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Local endpoint name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalProviderError"];
+                };
+            };
+        };
+    };
+    getLocalHarnessLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalHarnessLink"];
+                };
+            };
+        };
+    };
+    setLocalHarnessLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControllersPutLocalHarnessLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalHarnessLink"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalProviderError"];
+                };
+            };
+        };
+    };
+    clearLocalHarnessLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalProviderError"];
                 };
             };
         };

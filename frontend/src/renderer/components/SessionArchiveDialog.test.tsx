@@ -18,12 +18,12 @@ const cloudSession = {
 	artifactFiles: [{ kind: "html", name: "report.html", path: "report.html", size: 1, updatedAt: "2026-10-01T00:00:00Z" }],
 } as WorkspaceSession;
 
-test("offers to delete a cloud session's artifacts", async () => {
+test("offers to delete a cloud session's memories", async () => {
 	const onConfirm = vi.fn();
 	render(<SessionArchiveDialog open onOpenChange={vi.fn()} onConfirm={onConfirm} session={cloudSession} trigger={<span />} />);
 
 	const dialog = screen.getByRole("dialog", { name: "Are you sure you want to archive this session?" });
-	await userEvent.click(within(dialog).getByRole("checkbox", { name: "Delete 1 artifact" }));
+	await userEvent.click(within(dialog).getByRole("checkbox", { name: "Move 1 memory to the trash" }));
 	await userEvent.click(within(dialog).getByRole("button", { name: "Confirm, archive session" }));
 
 	expect(onConfirm).toHaveBeenCalledWith({ deleteArtifacts: true });

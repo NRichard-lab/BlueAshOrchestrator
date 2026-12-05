@@ -66,6 +66,7 @@ import {
 	defaultInstallHomeRecord,
 	type InstallHomePaths,
 } from "./main/install-home";
+import { MEMORIES_MARKER_FILE, memoriesHomeOf } from "./main/memories-path";
 import { DesktopTelemetryController } from "./main/desktop-telemetry-controller";
 import { TelemetryIdentityController } from "./main/telemetry-identity";
 import { disableUpdateSettingsOnDisk, readUpdateSettings, type UpdateSettings, type UpdateStatus } from "./main/update-settings";
@@ -1604,7 +1605,7 @@ function resolveSessionWorkspaceForDesktop(sessionId: string): Promise<string> {
 // The daemon owns each session's artifact directory, which can live outside
 // this app's data dir when the daemon runs with its own AO_DATA_DIR.
 function resolveSessionArtifactDirForDesktop(sessionId: string): Promise<string> {
-	return fetchDesktopSessionPath(sessionId, "artifacts", "artifactDir", "This session has no artifacts folder yet.");
+	return fetchDesktopSessionPath(sessionId, "artifacts", "artifactDir", "This session has no memory folder yet.");
 }
 
 // A file's own OS handler may not be a browser (a PNG opens in Preview), so on
@@ -3832,6 +3833,22 @@ ipcMain.handle("app:chooseDirectory", async (_event, input?: string | { title?: 
 		: "";
 	return chooseDirectory(title?.trim() || "Choose a git repository", defaultPath === "~/ao/projects" ? path.join(os.homedir(), "ao", "projects") : undefined);
 });
+// Opens the user's Memories folder (or shows a file in it) in the file manager. The renderer
+// names the path, so it is honoured only when it is a Memories home or inside one: the folder
+// itself, or one of its parents, must hold the store marker.
+ipcMain.handle("app:openMemoriesPath", async (_event, target: unknown) => {
+	if (typeof target !== "string" || !path.isAbsolute(target)) throw new Error("A Memories path must be absolute.");
+	const resolved = path.resolve(target);
+	const inStore = memoriesHomeOf(resolved, (dir) => existsSync(path.join(dir, MEMORIES_MARKER_FILE)));
+	if (!inStore) throw new Error("That path is not in a Memories folder.");
+	const info = await stat(resolved);
+	if (info.isDirectory()) {
+		const error = await shell.openPath(resolved);
+		if (error) throw new Error(error);
+	} else {
+		shell.showItemInFolder(resolved);
+	}
+});
 ipcMain.handle("app:checkGitRepository", async (_event, remoteUrl: string) => {
 	await ensureShellEnv();
 	try {
@@ -4022,7 +4039,7 @@ registerCloudArtifactIpc({
 	},
 });
 // Copies made for "Show in" pile up under ~/.ao/cloud-artifacts; drop stale ones.
-void pruneCloudArtifactFolders().catch((error) => console.warn("AO: unable to prune old cloud artifact copies", error));
+void pruneCloudArtifactFolders().catch((error) => console.warn("AO: unable to prune old cloud memory copies", error));
 
 // Share links: publishing reads the file and holds the token here, in the main
 // process; the renderer asks for it when the person presses Publish.
@@ -4395,7 +4412,7 @@ let notifiedCloudUserId: string | undefined;
 function bindArtifactSnapshotsToCloudAccount(userId: string | null): void {
 	artifactSnapshotStore.bindCloudAccount(userId).catch((error) => {
 		// The old files stay on record as another account's, so the next sign-in, or the next launch, tries again.
-		console.warn("AO: could not delete the cached Cloud artifact previews", error);
+		console.warn("AO: could not delete the cached Cloud memory previews", error);
 	});
 }
 
@@ -4430,7 +4447,7 @@ function notifyRenderersOfCloudSession(
 installCloudIPC(cloudDataDir, notifyRenderersOfCloudSession, async () => {
 	// Cloud artifact previews cached on disk go with the account, before the app can quit.
 	await artifactSnapshotStore.clearCloud().catch((error) => {
-		console.warn("AO: could not delete the cached Cloud artifact previews", error);
+		console.warn("AO: could not delete the cached Cloud memory previews", error);
 	});
 	await telemetryIdentity.signOut();
 });

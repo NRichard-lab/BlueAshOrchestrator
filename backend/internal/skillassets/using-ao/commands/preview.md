@@ -37,23 +37,23 @@ the repository's existing dev command and explicitly adopt its known URL.
 Do not create `.ao/launch.json` unless the user asks for reusable launch
 configuration.
 
-## Artifacts open in the Artifacts tab, not here
+## Artifacts open in the Memories tab, not here
 
-Do not run `ao preview` on a deliverable in this session's artifact directory,
+Do not run `ao preview` on a deliverable in this session's memory folder,
 whatever its file type: Markdown, HTML, PDF, SVG, images, CSV, code, or
-anything else. Register it with `ao artifact add <path>` and Orchestrator
-renders it in the session's Artifacts tab. Registering is the whole handoff; do
+anything else. Register it with `ao memory keep <path>` and Orchestrator
+renders it in the session's Memories tab. Registering is the whole handoff; do
 not also open it in the Browser panel.
 
-Only when the user explicitly asks to see an artifact in the Browser panel,
-open it by its absolute path; Orchestrator serves it from the artifact
-directory's own confined preview origin:
+Only when the user explicitly asks to see a kept file in the Browser panel,
+open it by its absolute path; Orchestrator serves it from the memory
+folder's own confined preview origin:
 
 ```bash
-ao preview /path/to/artifacts/<session-id>/report.html
+ao preview "<this session's memory folder>/report.html"
 ```
 
-Any other path outside the workspace and the artifact directory is rejected
+Any other path outside the workspace and the memory folder is rejected
 with `PREVIEW_FILE_OUTSIDE_WORKSPACE`.
 
 Do not steal the browser from an active application to show a supporting asset

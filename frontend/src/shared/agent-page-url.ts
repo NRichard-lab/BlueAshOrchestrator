@@ -1,5 +1,5 @@
 // Agent pages framed in the chat: renders and HTML artifacts, served on the
-// daemon's page routes or on an artifact's own inline origin. One definition
+// daemon's page routes or on a memory's own inline origin. One definition
 // for the renderer, which frames them, and the main process, which guards them.
 
 const PAGE_ROUTE = /^\/api\/v1\/sessions\/[^/]+\/(renders\/[^/]+$|artifact-files\/)/;
@@ -34,7 +34,7 @@ export function isAgentPageUrl(url: string | URL): boolean {
 /**
  * Whether a request from agent page `page` to this computer stays on the
  * page's own files: its own inline origin, or its own route on the daemon
- * (the render itself, or its session's artifact files). The daemon's API,
+ * (the render itself, or its session's memory files). The daemon's API,
  * other sessions' origins and every other local port are not the page's.
  */
 export function isOwnPageRequest(page: URL, request: URL): boolean {

@@ -701,7 +701,7 @@ describe("SessionArchiveShortcut", () => {
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 	});
 
-	describe("with artifacts", () => {
+	describe("with memories", () => {
 		const artifact = (name: string): NonNullable<WorkspaceSession["artifactFiles"]>[number] => ({
 			kind: "markdown",
 			name,
@@ -716,13 +716,13 @@ describe("SessionArchiveShortcut", () => {
 			return screen.getByRole("dialog", { name: "Are you sure you want to archive this session?" });
 		};
 
-		it("offers an unchecked delete box and keeps the artifacts by default", async () => {
+		it("offers an unchecked delete box and keeps the memories by default", async () => {
 			renderKill(withArtifacts(["report.md", "notes.md"]));
 
 			const dialog = await openDialog();
-			const box = within(dialog).getByRole("checkbox", { name: "Delete 2 artifacts" });
+			const box = within(dialog).getByRole("checkbox", { name: "Move 2 memories to the trash" });
 			expect(box).not.toBeChecked();
-			expect(dialog).toHaveTextContent("Delete 2 artifactsThis can't be undone, and a restored session starts without them.");
+			expect(dialog).toHaveTextContent("Move 2 memories to the trashThey stay in your Memories trash until you empty it. A restored session starts without them.");
 			expect(dialog).not.toHaveTextContent("report.md");
 
 			await clickKillDialogConfirm();
@@ -731,12 +731,12 @@ describe("SessionArchiveShortcut", () => {
 			expect(postMock.mock.calls[0]?.[1]).toEqual({ params: { path: { sessionId: "sess-1" } }, body: undefined });
 		});
 
-		it("asks the daemon to delete the artifacts when the box is checked", async () => {
+		it("asks the daemon to delete the memories when the box is checked", async () => {
 			renderKill(withArtifacts(["report.md"]));
 
 			const dialog = await openDialog();
-			expect(dialog).toHaveTextContent("This can't be undone, and a restored session starts without it.");
-			await userEvent.click(within(dialog).getByRole("checkbox", { name: "Delete 1 artifact" }));
+			expect(dialog).toHaveTextContent("It stays in your Memories trash until you empty it. A restored session starts without it.");
+			await userEvent.click(within(dialog).getByRole("checkbox", { name: "Move 1 memory to the trash" }));
 			expect(within(dialog).getByRole("button", { name: "Confirm, archive session" })).toHaveClass("[--button-color:var(--color-danger-strong)]");
 			await clickKillDialogConfirm();
 
@@ -752,11 +752,11 @@ describe("SessionArchiveShortcut", () => {
 			renderKill(withArtifacts(["report.md"]));
 
 			let dialog = await openDialog();
-			await userEvent.click(within(dialog).getByRole("checkbox", { name: "Delete 1 artifact" }));
+			await userEvent.click(within(dialog).getByRole("checkbox", { name: "Move 1 memory to the trash" }));
 			await userEvent.click(within(dialog).getByRole("button", { name: "No" }));
 
 			dialog = await openDialog();
-			expect(within(dialog).getByRole("checkbox", { name: "Delete 1 artifact" })).not.toBeChecked();
+			expect(within(dialog).getByRole("checkbox", { name: "Move 1 memory to the trash" })).not.toBeChecked();
 			expect(postMock).not.toHaveBeenCalled();
 		});
 
@@ -767,14 +767,14 @@ describe("SessionArchiveShortcut", () => {
 			renderKill(withArtifacts(["report.md"]));
 
 			const dialog = await openDialog();
-			await userEvent.click(within(dialog).getByRole("checkbox", { name: "Delete 1 artifact" }));
+			await userEvent.click(within(dialog).getByRole("checkbox", { name: "Move 1 memory to the trash" }));
 			await clickKillDialogConfirm();
 
 			await waitFor(() =>
 				expect(useUiStore.getState().globalToasts).toEqual([
 					expect.objectContaining({
-						title: "Session archived, artifacts kept",
-						body: "Its artifact files could not be deleted and are still on disk.",
+						title: "Session archived, memories kept",
+						body: "Its memories could not be moved to the trash and are still in your Memories folder.",
 						tone: "error",
 					}),
 				]),
@@ -787,7 +787,7 @@ describe("SessionArchiveShortcut", () => {
 			const { queryClient } = renderKill(withArtifacts(["report.md"]));
 
 			const dialog = await openDialog();
-			await userEvent.click(within(dialog).getByRole("checkbox", { name: "Delete 1 artifact" }));
+			await userEvent.click(within(dialog).getByRole("checkbox", { name: "Move 1 memory to the trash" }));
 			await clickKillDialogConfirm();
 
 			await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));

@@ -82,10 +82,10 @@ func TestRenderArtifactKeepsThePageOrWarns(t *testing.T) {
 	for _, tc := range []struct {
 		name, resp, stdout, stderr string
 	}{
-		{"kept", `{"renderId":"r1","artifactPath":"/ao/artifacts/aa-47/Turns by day.html"}`, "saved as artifact: /ao/artifacts/aa-47/Turns by day.html\nto list it as an artifact, run: ao artifact add '/ao/artifacts/aa-47/Turns by day.html'\n", ""},
-		{"kept with shell characters", `{"renderId":"r1","artifactPath":"/ao/artifacts/aa-47/Ada's $1M.html"}`, "saved as artifact: /ao/artifacts/aa-47/Ada's $1M.html\nto list it as an artifact, run: ao artifact add '/ao/artifacts/aa-47/Ada'\\''s $1M.html'\n", ""},
+		{"kept", `{"renderId":"r1","artifactPath":"/ao/artifacts/aa-47/Turns by day.html"}`, "saved in this session's memory folder: /ao/artifacts/aa-47/Turns by day.html\nto list it as one of the session's memories, run: ao memory keep '/ao/artifacts/aa-47/Turns by day.html'\n", ""},
+		{"kept with shell characters", `{"renderId":"r1","artifactPath":"/ao/artifacts/aa-47/Ada's $1M.html"}`, "saved in this session's memory folder: /ao/artifacts/aa-47/Ada's $1M.html\nto list it as one of the session's memories, run: ao memory keep '/ao/artifacts/aa-47/Ada'\\''s $1M.html'\n", ""},
 		// The page is in the thread either way, so the command still succeeds.
-		{"not kept", `{"renderId":"r1","artifactError":"save render artifact: disk full"}`, "", "warning: not saved as artifact: save render artifact: disk full\n"},
+		{"not kept", `{"renderId":"r1","artifactError":"save render artifact: disk full"}`, "", "warning: not saved as a memory: save render artifact: disk full\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("AO_SESSION_ID", "aa-47")
@@ -94,9 +94,9 @@ func TestRenderArtifactKeepsThePageOrWarns(t *testing.T) {
 			writeRunFileFor(t, cfg, srv)
 
 			out, errOut, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }},
-				"render", writePage(t, []byte("<p>x</p>")), "--title", "Turns by day", "--artifact")
+				"render", writePage(t, []byte("<p>x</p>")), "--title", "Turns by day", "--memory")
 			if err != nil {
-				t.Fatalf("render --artifact: %v\nstderr=%s", err, errOut)
+				t.Fatalf("render --memory: %v\nstderr=%s", err, errOut)
 			}
 			if !strings.Contains(capture.body, `"artifact":true`) {
 				t.Fatalf("request = %s, want artifact", capture.body)
@@ -283,7 +283,7 @@ func TestRenderArtifactLineCommandIsSafeInAShell(t *testing.T) {
 	} {
 		artifactPath := "/ao/artifacts/aa-47/" + name
 		line := renderArtifactLine(renderAPIResponse{ArtifactPath: artifactPath})
-		_, command, ok := strings.Cut(line, "run: ao artifact add ")
+		_, command, ok := strings.Cut(line, "run: ao memory keep ")
 		if !ok {
 			t.Fatalf("no command in %q", line)
 		}

@@ -88,7 +88,7 @@ describe("useSessionLinkNavigation", () => {
 		]);
 	});
 
-	it("navigates to the session and requests the artifact open, even after termination", () => {
+	it("navigates to the session and requests the memory open, even after termination", () => {
 		useUiStore.setState({ workspaceFileOpenRequest: null });
 		const { result } = renderHook(() => useSessionLinkNavigation());
 		act(() => expect(result.current("ao://sessions/project/terminated/artifacts/plans/my%20plan.md")).toBe(true));

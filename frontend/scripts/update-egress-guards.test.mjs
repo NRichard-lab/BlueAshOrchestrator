@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest";
-import { join } from "node:path";
+import { win32 } from "node:path";
+
+const { join } = win32;
 import { derivedPipes, isolationViolations, pipeSuffixFromRunFile, planIsolation, verifiedKillList, watchHost } from "./update-egress-guards.mjs";
 
 const host = {

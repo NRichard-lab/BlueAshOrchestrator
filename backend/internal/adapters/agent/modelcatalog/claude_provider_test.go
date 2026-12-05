@@ -79,8 +79,9 @@ func TestClaudeConfiguredAliasDefaultCarriesHumanLabel(t *testing.T) {
 	if len(defaults) != 1 {
 		t.Fatalf("default models = %+v, want exactly one", defaults)
 	}
-	if defaults[0].ID != "sonnet" || defaults[0].Label != "Sonnet 4.5" {
-		t.Fatalf("default = %+v, want {ID: sonnet, Label: Sonnet 4.5}", defaults[0])
+	// A family alias floats: the CLI picks the model, so its label never names a version.
+	if defaults[0].ID != "sonnet" || defaults[0].Label != "Sonnet (latest)" {
+		t.Fatalf("default = %+v, want {ID: sonnet, Label: Sonnet (latest)}", defaults[0])
 	}
 }
 

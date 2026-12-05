@@ -775,7 +775,7 @@ describe("Sidebar", () => {
 		expect(screen.getAllByLabelText("Sign in")).toHaveLength(2);
 	});
 
-	it("shows the Artifacts row under Automations with a count of live artifacts", async () => {
+	it("shows the Memories row under Automations with a count of live memories", async () => {
 		const user = userEvent.setup();
 		const withArtifacts: WorkspaceSummary = {
 			...workspace,
@@ -800,7 +800,7 @@ describe("Sidebar", () => {
 		renderSidebar({ workspaces: [withArtifacts] });
 
 		const automations = screen.getByRole("button", { name: "Automations" });
-		const artifacts = screen.getByRole("button", { name: "Artifacts" });
+		const artifacts = screen.getByRole("button", { name: "Memories" });
 		expect(automations.compareDocumentPosition(artifacts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(artifacts).toHaveTextContent("2");
 		expect(artifacts).not.toHaveAttribute("aria-current");
@@ -809,13 +809,13 @@ describe("Sidebar", () => {
 		expect(navigateMock).toHaveBeenCalledWith({ to: "/artifacts" });
 	});
 
-	it("omits the Artifacts count when there are none and marks the row active on its route", () => {
+	it("omits the Memories count when there are none and marks the row active on its route", () => {
 		mockLocation.pathname = "/artifacts";
 		renderSidebar();
 
-		const artifacts = screen.getByRole("button", { name: "Artifacts" });
+		const artifacts = screen.getByRole("button", { name: "Memories" });
 		expect(artifacts).toHaveAttribute("aria-current", "page");
-		expect(artifacts.textContent).toBe("Artifacts");
+		expect(artifacts.textContent).toBe("Memories");
 	});
 
 	it("navigates home from the brand row", async () => {

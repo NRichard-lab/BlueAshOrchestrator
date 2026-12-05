@@ -67,7 +67,7 @@ describe("useArtifactFileChanges", () => {
 		expect(cloudListener()).toMatchObject({ baseUrl: "https://cp.test", orgId: "org-1", sessionId: "cloud-1", enabled: true });
 	});
 
-	it("folds a burst of artifact changes into one reread of the session's file list", () => {
+	it("folds a burst of memory changes into one reread of the session's file list", () => {
 		const { invalidate } = render(cloudSession, true);
 
 		act(() => {

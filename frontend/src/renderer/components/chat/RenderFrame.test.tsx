@@ -286,7 +286,7 @@ describe("render activity", () => {
 	it("heads the expanded page with its title and the source, save and browser actions", async () => {
 		const { dialog } = await expand();
 		expect(within(dialog).getByRole("heading", { name: "Turns by day" })).toBeInTheDocument();
-		for (const name of ["View source", "Save page", "Save as artifact", "Open in external browser", "Close"]) {
+		for (const name of ["View source", "Save page", "Save as memory", "Open in external browser", "Close"]) {
 			expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
 		}
 		expect(within(dialog).getByRole("button", { name: "View source" })).toHaveAttribute("aria-pressed", "false");
@@ -377,13 +377,13 @@ describe("render activity", () => {
 		}
 	});
 
-	it("keeps the page as a session artifact under its title", async () => {
+	it("keeps the page as a session memory under its title", async () => {
 		let respond!: (response: Response) => void;
 		const fetch = vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise((resolve) => (respond = resolve)));
 		useUiStore.getState().clearGlobalToast();
 		try {
 			const { user, dialog } = await expand();
-			const keep = within(dialog).getByRole("button", { name: "Save as artifact" });
+			const keep = within(dialog).getByRole("button", { name: "Save as memory" });
 			await user.click(keep);
 			expect(keep).toBeDisabled();
 			expect(fetch).toHaveBeenCalledTimes(1);
@@ -397,7 +397,7 @@ describe("render activity", () => {
 			);
 			await waitFor(() => expect(keep).toBeEnabled());
 			expect(useUiStore.getState().globalToasts).toEqual([
-				expect.objectContaining({ title: "Saved to artifacts: Turns by day.html", tone: "info" }),
+				expect.objectContaining({ title: "Saved to memories: Turns by day.html", tone: "info" }),
 			]);
 		} finally {
 			useUiStore.getState().clearGlobalToast();
@@ -405,19 +405,19 @@ describe("render activity", () => {
 		}
 	});
 
-	it("says so when the page cannot be kept as an artifact", async () => {
+	it("says so when the page cannot be kept as a memory", async () => {
 		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 404 }));
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 		useUiStore.getState().clearGlobalToast();
 		try {
 			const { user, dialog } = await expand();
-			const keep = within(dialog).getByRole("button", { name: "Save as artifact" });
+			const keep = within(dialog).getByRole("button", { name: "Save as memory" });
 			await user.click(keep);
 			await waitFor(() => expect(keep).toBeEnabled());
 			expect(useUiStore.getState().globalToasts).toEqual([
-				expect.objectContaining({ title: "Could not save the page to artifacts.", tone: "error" }),
+				expect.objectContaining({ title: "Could not save the page to memories.", tone: "error" }),
 			]);
-			expect(logged).toHaveBeenCalledWith("save render as artifact", expect.any(Error));
+			expect(logged).toHaveBeenCalledWith("save render as memory", expect.any(Error));
 		} finally {
 			useUiStore.getState().clearGlobalToast();
 			logged.mockRestore();
@@ -450,7 +450,7 @@ describe("render activity", () => {
 	});
 });
 
-describe("artifact activity", () => {
+describe("memory activity", () => {
 	const url = "/api/v1/sessions/proj-1/artifact-files/q3/Q3%20%28final%29.html";
 	const artifactActivity: ConversationActivity = {
 		kind: "activity",
@@ -486,7 +486,7 @@ describe("artifact activity", () => {
 
 	const artifactFrame = () => screen.getByTitle("Q3 (final).html") as HTMLIFrameElement;
 
-	it("frames the artifact from its own inline origin, same-origin there, when the session lists one", () => {
+	it("frames the memory from its own inline origin, same-origin there, when the session lists one", () => {
 		const inlineUrl = "http://ao-inline-artifact.x.localhost:3001/q3/Q3%20(final).html";
 		renderArtifact([{ ...sessionArtifact("q3/Q3 (final).html"), inlineUrl }]);
 		expect(artifactFrame().getAttribute("src")).toMatch(/^http:\/\/ao-inline-artifact\.x\.localhost:3001\/q3\/Q3%20\(final\)\.html#ao-theme=/);
@@ -509,7 +509,7 @@ describe("artifact activity", () => {
 		useUiStore.setState({ inspectorSessions: {} });
 	});
 
-	it("frames the artifact sandboxed, from the artifact route, at 400 until the page reports its height", () => {
+	it("frames the memory sandboxed, from the memory route, at 400 until the page reports its height", () => {
 		renderArtifact();
 		expect(artifactFrame().getAttribute("sandbox")).toBe("allow-scripts allow-forms");
 		expect(artifactFrame().getAttribute("src")).toMatch(
@@ -520,7 +520,7 @@ describe("artifact activity", () => {
 		expect(artifactFrame().style.height).toBe("520px");
 	});
 
-	it("offers wrapping for HTML artifacts too", async () => {
+	it("offers wrapping for HTML memories too", async () => {
 		const user = userEvent.setup();
 		renderArtifact();
 		const inline = artifactFrame();
@@ -529,7 +529,7 @@ describe("artifact activity", () => {
 		expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ wrapContent: true, scrollable: true }) }), "*");
 	});
 
-	it("caps the inline artifact at 640 and lets the page scroll inside it, so a page sized to its viewport cannot ratchet the frame", () => {
+	it("caps the inline memory at 640 and lets the page scroll inside it, so a page sized to its viewport cannot ratchet the frame", () => {
 		renderArtifact();
 		const fragment = JSON.parse(decodeURIComponent(artifactFrame().getAttribute("src")!.split("#ao-theme=")[1]!));
 		expect(fragment).toMatchObject({ displayMode: "inline", scrollable: true });
@@ -540,7 +540,7 @@ describe("artifact activity", () => {
 		expect(artifactFrame().style.height).toBe("640px");
 	});
 
-	it("fits the expanded artifact past 640, leaving the window to cap it", async () => {
+	it("fits the expanded memory past 640, leaving the window to cap it", async () => {
 		const { dialog } = await expandArtifact();
 		const expanded = within(dialog).getByTitle("Q3 (final).html") as HTMLIFrameElement;
 		post({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: 900 } }, expanded.contentWindow);
@@ -558,20 +558,20 @@ describe("artifact activity", () => {
 		expect(screen.getByText(/Q3 \(final\)\.html/)).toHaveTextContent("Q3 (final).html · Open this session on its host to see the page.");
 	});
 
-	it("heads the dialog with the artifact's name and has no Save as artifact", async () => {
+	it("heads the dialog with the memory's name and has no Save as memory", async () => {
 		const { dialog } = await expandArtifact([sessionArtifact("other.html")]);
 		expect(within(dialog).getByRole("heading", { name: "Q3 (final).html" })).toBeInTheDocument();
 		for (const name of ["View source", "Save page", "Close"]) {
 			expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
 		}
-		expect(within(dialog).queryByRole("button", { name: "Save as artifact" })).toBeNull();
+		expect(within(dialog).queryByRole("button", { name: "Save as memory" })).toBeNull();
 		// The session lists no preview for this path, so it opens nowhere outside the chat:
 		// its artifact-files route serves only the app's own frames.
-		expect(within(dialog).queryByRole("button", { name: "Open in Artifacts tab" })).toBeNull();
+		expect(within(dialog).queryByRole("button", { name: "Open in Memories tab" })).toBeNull();
 		expect(within(dialog).queryByRole("button", { name: "Open in external browser" })).toBeNull();
 	});
 
-	it("opens the artifact in the external browser from its preview origin, not the app-only artifact route", async () => {
+	it("opens the memory in the external browser from its preview origin, not the app-only memory route", async () => {
 		const open = vi.spyOn(window, "open").mockReturnValue(null);
 		try {
 			const { user, dialog } = await expandArtifact([sessionArtifact("q3/Q3 (final).html")]);
@@ -583,7 +583,7 @@ describe("artifact activity", () => {
 		}
 	});
 
-	it("opens the artifact in the session's Browser panel from its preview origin", async () => {
+	it("opens the memory in the session's Browser panel from its preview origin", async () => {
 		const user = userEvent.setup();
 		const onLinkOpen = vi.fn();
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -600,11 +600,11 @@ describe("artifact activity", () => {
 		expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith(previewUrl);
 	});
 
-	it("opens the artifact in the Artifacts tab and closes the dialog", async () => {
+	it("opens the memory in the Memories tab and closes the dialog", async () => {
 		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 		try {
 			const { user, dialog } = await expandArtifact([sessionArtifact("q3/Q3 (final).html")]);
-			await user.click(within(dialog).getByRole("button", { name: "Open in Artifacts tab" }));
+			await user.click(within(dialog).getByRole("button", { name: "Open in Memories tab" }));
 			expect(screen.queryByRole("dialog")).toBeNull();
 			expect(useUiStore.getState().workspaceFileOpenRequest).toMatchObject({ sessionId: "proj-1", path: "q3/Q3 (final).html", source: "artifact" });
 			expect(fetch).not.toHaveBeenCalled();
@@ -613,21 +613,21 @@ describe("artifact activity", () => {
 		}
 	});
 
-	it("labels the inline card as an artifact with its name", () => {
+	it("labels the inline card as a memory with its name", () => {
 		renderArtifact();
 		const header = screen.getByTestId("artifact-card-header");
-		expect(header).toHaveTextContent("Artifact");
+		expect(header).toHaveTextContent("Memory");
 		expect(header).toHaveTextContent("Q3 (final).html");
 		// The session lists no preview for this artifact, so there is nothing to open.
-		expect(within(header).queryByRole("button", { name: "Open in Artifacts tab" })).toBeNull();
+		expect(within(header).queryByRole("button", { name: "Open in Memories tab" })).toBeNull();
 	});
 
-	it("opens the artifact in the Artifacts tab straight from the card", async () => {
+	it("opens the memory in the Memories tab straight from the card", async () => {
 		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 		try {
 			const user = userEvent.setup();
 			renderArtifact([sessionArtifact("q3/Q3 (final).html")]);
-			await user.click(within(screen.getByTestId("artifact-card-header")).getByRole("button", { name: "Open in Artifacts tab" }));
+			await user.click(within(screen.getByTestId("artifact-card-header")).getByRole("button", { name: "Open in Memories tab" }));
 			expect(useUiStore.getState().workspaceFileOpenRequest).toMatchObject({ sessionId: "proj-1", path: "q3/Q3 (final).html", source: "artifact" });
 			expect(fetch).not.toHaveBeenCalled();
 		} finally {
@@ -635,7 +635,7 @@ describe("artifact activity", () => {
 		}
 	});
 
-	it("reads the source and saves the served page under the artifact's name", async () => {
+	it("reads the source and saves the served page under the memory's name", async () => {
 		const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("<p>report</p>"));
 		const original = { createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL };
 		const revoked = vi.fn();

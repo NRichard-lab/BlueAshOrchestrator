@@ -14,7 +14,7 @@ const CLOUD_ARTIFACT_REFRESH_MS = 250;
 /**
  * While enabled, rereads a session's open artifact as soon as its file
  * changes, so an agent's edits show without reopening it. A local session's
- * files are followed through the daemon's artifact stream. A cloud session's
+ * files are followed through the daemon's memory stream. A cloud session's
  * ride its shared event stream: an artifact.changed event rereads the
  * session's file list, whose new updatedAt changes the open file's URL.
  */

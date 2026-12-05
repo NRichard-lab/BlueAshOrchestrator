@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/renderpage"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
 )
 
@@ -419,7 +419,7 @@ func TestSaveRenderAsArtifactWritesTheServedPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveRenderAsArtifact: %v", err)
 	}
-	dir := sessionartifacts.Dir(h.rendersDir, testSession)
+	dir := sessionfiles.Dir(h.rendersDir, testSession)
 	if got != (chatsvc.RenderArtifact{Path: "Turns by day.html", Name: "Turns by day.html", Dir: dir}) {
 		t.Fatalf("artifact = %+v", got)
 	}
@@ -509,7 +509,7 @@ func TestPublishRenderWithArtifactKeepsThePage(t *testing.T) {
 		t.Fatalf("PublishRender: %v", err)
 	}
 	// An absolute path, so the agent can pass it to ao report --artifact.
-	want := filepath.Join(sessionartifacts.Dir(h.rendersDir, testSession), "Chart.html")
+	want := filepath.Join(sessionfiles.Dir(h.rendersDir, testSession), "Chart.html")
 	if result.ArtifactPath != want || result.ArtifactError != "" {
 		t.Fatalf("result = %+v, want artifact %s", result, want)
 	}

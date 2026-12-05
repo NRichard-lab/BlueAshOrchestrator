@@ -248,49 +248,49 @@ describe("ArtifactLinkPreviewCard", () => {
 		mocks.artifactFile.mockReset();
 	});
 
-	it("previews the linked artifact's leading content", async () => {
+	it("previews the linked memory's leading content", async () => {
 		const worker = session({ artifactFiles: [artifact()] });
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(worker)] }));
-		mocks.artifactFile.mockResolvedValue({ binary: false, content: "# Plan\nShip artifact links." });
+		mocks.artifactFile.mockResolvedValue({ binary: false, content: "# Plan\nShip memory links." });
 
 		renderWithQuery(<ArtifactLinkPreviewCard href="ao://sessions/project-a/worker-367/artifacts/plans/plan.md" sourceHostId="box-a" />);
 
 		expect(mocks.source).toHaveBeenCalledWith("box-a", undefined);
 		expect(screen.getByText("plan.md")).toBeInTheDocument();
 		expect(screen.getByText("Implement worker link previews")).toHaveTextContent("Implement worker link previews · worker-367");
-		expect(await screen.findByText(/Ship artifact links\./)).toBeInTheDocument();
+		expect(await screen.findByText(/Ship memory links\./)).toBeInTheDocument();
 		expect(mocks.artifactFile).toHaveBeenCalledWith("plans/plan.md");
 	});
 
-	it("shows a markdown artifact's frontmatter name and description above its body", async () => {
+	it("shows a markdown memory's frontmatter name and description above its body", async () => {
 		const worker = session({ artifactFiles: [artifact()] });
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(worker)] }));
-		mocks.artifactFile.mockResolvedValue({ binary: false, content: "---\nname: Q3 plan\ndescription: \"What ships next quarter\"\ntags: [a]\n---\n# Plan\nShip artifact links." });
+		mocks.artifactFile.mockResolvedValue({ binary: false, content: "---\nname: Q3 plan\ndescription: \"What ships next quarter\"\ntags: [a]\n---\n# Plan\nShip memory links." });
 
 		renderWithQuery(<ArtifactLinkPreviewCard href="ao://sessions/project-a/worker-367/artifacts/plans/plan.md" />);
 
 		expect(await screen.findByText("Q3 plan")).toBeInTheDocument();
 		expect(screen.getByText("What ships next quarter")).toBeInTheDocument();
-		expect(screen.getByText(/Ship artifact links\./)).toBeInTheDocument();
+		expect(screen.getByText(/Ship memory links\./)).toBeInTheDocument();
 		expect(screen.queryByText(/description:/)).not.toBeInTheDocument();
 	});
 
-	it("renders a markdown artifact's body as formatted markdown with inert links", async () => {
+	it("renders a markdown memory's body as formatted markdown with inert links", async () => {
 		const worker = session({ artifactFiles: [artifact()] });
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(worker)] }));
-		mocks.artifactFile.mockResolvedValue({ binary: false, content: "# Plan\n\nShip **artifact links** and [docs](https://example.com).\n\n- one\n- two\n" });
+		mocks.artifactFile.mockResolvedValue({ binary: false, content: "# Plan\n\nShip **memory links** and [docs](https://example.com).\n\n- one\n- two\n" });
 
 		renderWithQuery(<ArtifactLinkPreviewCard href="ao://sessions/project-a/worker-367/artifacts/plans/plan.md" />);
 
 		expect(await screen.findByText("Plan")).toBeInTheDocument();
 		expect(screen.queryByText(/^# Plan/)).not.toBeInTheDocument();
-		expect(screen.getByText("artifact links").tagName).toBe("STRONG");
+		expect(screen.getByText("memory links").tagName).toBe("STRONG");
 		expect(screen.getByText("docs")).not.toHaveAttribute("href");
 		expect(screen.queryByRole("link")).not.toBeInTheDocument();
 		expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["one", "two"]);
 	});
 
-	it("previews a CSV artifact as a table of its leading rows", async () => {
+	it("previews a CSV memory as a table of its leading rows", async () => {
 		const worker = session({ artifactFiles: [artifact({ kind: "file", name: "sizes.csv", path: "sizes.csv" })] });
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(worker)] }));
 		mocks.artifactFile.mockResolvedValue({ binary: false, content: "package,size\n\"backend, go\",42\nfrontend,17\n" });
@@ -303,7 +303,7 @@ describe("ArtifactLinkPreviewCard", () => {
 		expect(within(table).getByRole("cell", { name: "17" })).toBeInTheDocument();
 	});
 
-	it("previews an HTML artifact as a sandboxed render of its inline page without fetching its source", () => {
+	it("previews an HTML memory as a sandboxed render of its inline page without fetching its source", () => {
 		const page = artifact({ kind: "html", name: "chart.html", path: "chart.html", inlineUrl: "http://ao-inline-artifact.abc123.localhost:8080/chart.html" });
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(session({ artifactFiles: [page] }))] }));
 
@@ -317,7 +317,7 @@ describe("ArtifactLinkPreviewCard", () => {
 	});
 
 	it.each([
-		["a URL outside the inline artifact origin", "http://127.0.0.1:8080/chart.html", undefined],
+		["a URL outside the inline memory origin", "http://127.0.0.1:8080/chart.html", undefined],
 		["the app's own origin", "http://localhost:5173/chart.html", undefined],
 		["a remote host's proxy URL", "http://ao-inline-artifact.abc123.localhost:8080/chart.html", "box-a"],
 	])("never frames %s", async (_name, inlineUrl, hostId) => {
@@ -342,7 +342,7 @@ describe("ArtifactLinkPreviewCard", () => {
 		expect(container.querySelector("iframe")).toBeNull();
 	});
 
-	it("falls back to an HTML artifact's text when it has no inline page", async () => {
+	it("falls back to an HTML memory's text when it has no inline page", async () => {
 		const page = artifact({ kind: "html", name: "chart.html", path: "chart.html" });
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(session({ artifactFiles: [page] }))] }));
 		mocks.artifactFile.mockResolvedValue({ binary: false, content: "<html><body><p>Remote chart</p></body></html>" });
@@ -353,7 +353,7 @@ describe("ArtifactLinkPreviewCard", () => {
 		expect(container.querySelector("iframe")).toBeNull();
 	});
 
-	it("names an orchestrator's artifacts as the orchestrator's, with the session id once", () => {
+	it("names an orchestrator's memories as the orchestrator's, with the session id once", () => {
 		const orchestrator = session({ id: "skills-1", title: "skills-1", kind: "orchestrator", artifactFiles: [artifact()] });
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(orchestrator)] }));
 		mocks.artifactFile.mockResolvedValue({ binary: false, content: "Plan" });
@@ -374,12 +374,12 @@ describe("ArtifactLinkPreviewCard", () => {
 		expect(screen.getByText("skills-2")).toHaveTextContent(/^skills-2$/);
 	});
 
-	it("reports an artifact the session no longer lists", () => {
+	it("reports a memory the session no longer lists", () => {
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(session({ artifactFiles: [] }))] }));
 
 		renderWithQuery(<ArtifactLinkPreviewCard href="ao://sessions/project-a/worker-367/artifacts/gone.md" />);
 
-		expect(screen.getByRole("status")).toHaveTextContent("Artifact unavailable");
+		expect(screen.getByRole("status")).toHaveTextContent("Memory unavailable");
 		expect(mocks.artifactFile).not.toHaveBeenCalled();
 	});
 });

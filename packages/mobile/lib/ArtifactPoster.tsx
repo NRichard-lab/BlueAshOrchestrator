@@ -11,7 +11,7 @@ import { useTheme, useThemedStyles } from "./ThemeProvider";
 import { fontScaleCap, space, type } from "./tokens";
 
 /**
- * The picture on an artifact's card: an image artifact's own picture, a peek
+ * The picture on a memory's card: an image memory's own picture, a peek
  * at a page or document's contents, or its type's icon tile. The gallery and
  * the chat's turn cards draw the same one; the card around it sets its shape.
  */

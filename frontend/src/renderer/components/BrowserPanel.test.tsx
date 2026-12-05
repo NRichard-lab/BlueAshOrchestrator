@@ -1482,9 +1482,9 @@ describe("BrowserPanel", () => {
 		}
 	});
 
-	it.each(["terminated artifact", "exited agent"])("keeps a useful browser interactive for a %s", async (kind) => {
+	it.each(["terminated memory", "exited agent"])("keeps a useful browser interactive for a %s", async (kind) => {
 		const previewUrl = "http://ao-preview-artifact.abc.localhost:3001/report.html";
-		const owner = kind === "terminated artifact"
+		const owner = kind === "terminated memory"
 			? { ...session, isTerminated: true, previewUrl }
 			: { ...session, isTerminated: false, activity: { state: "exited" as const, lastActivityAt: "2026-06-10T00:00:00Z" } };
 		hookState.navState = { ...hookState.navState, url: previewUrl, canGoBack: true, canGoForward: true };
@@ -1499,7 +1499,7 @@ describe("BrowserPanel", () => {
 		expect(hookState.reload).toHaveBeenCalled();
 	});
 
-	it("does not keep a remote artifact alive after its session terminates", () => {
+	it("does not keep a remote memory alive after its session terminates", () => {
 		const owner = { ...session, isTerminated: true, hostId: "remote", previewUrl: "http://ao-preview-artifact.abc.localhost:3001/report.html" };
 		render(<BrowserPanel active onTogglePopOut={() => undefined} poppedOut={false} session={owner} />);
 		expect(screen.getByRole("button", { name: "Reload" })).toBeDisabled();

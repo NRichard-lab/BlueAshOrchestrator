@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 )
 
 // artifactStamp is what a turn compares to tell that an artifact file changed.
@@ -23,7 +23,7 @@ func snapshotArtifacts(ctx context.Context, dir string) (map[string]artifactStam
 	if dir == "" {
 		return nil, false
 	}
-	files, err := sessionartifacts.List(ctx, dir)
+	files, err := sessionfiles.List(ctx, dir)
 	if err != nil {
 		return nil, false
 	}
@@ -57,13 +57,13 @@ func turnArtifactChanges(before, after map[string]artifactStamp) []domain.Conver
 // where `ao artifact add` resolves it. Empty only without a data directory.
 func (s *Service) sessionArtifactDir(ctx context.Context, id domain.SessionID) string {
 	if s.sessions == nil {
-		return sessionartifacts.Dir(s.dataDir, id)
+		return sessionfiles.Dir(s.dataDir, id)
 	}
 	record, found, err := s.sessions.GetSession(ctx, id)
 	if err != nil || !found {
-		return sessionartifacts.Dir(s.dataDir, id)
+		return sessionfiles.Dir(s.dataDir, id)
 	}
-	return cmp.Or(record.Metadata.ArtifactDir, sessionartifacts.Dir(s.dataDir, id))
+	return cmp.Or(record.Metadata.ArtifactDir, sessionfiles.Dir(s.dataDir, id))
 }
 
 // captureArtifactBaseline records the artifact directory as a turn starts, so

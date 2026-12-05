@@ -2432,7 +2432,7 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 		[sessionId, setInspectorOpenForSession, transitionInspectorView, uiSessionId],
 	);
 
-	// A deliverable the agent registers with `ao artifact add` while the user
+	// A deliverable the agent registers with `ao memory add` while the user
 	// watches opens in the Artifacts tab, whatever its file type; agents no
 	// longer hand artifacts to the Browser panel. Artifacts already registered
 	// when the session is entered are the baseline and never reveal anything.

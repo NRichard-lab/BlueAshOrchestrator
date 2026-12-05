@@ -59,7 +59,7 @@ const TILE_GAP = space.sm;
 export function TurnArtifacts({ artifacts, source }: { artifacts: TurnArtifact<SessionArtifact>[]; source: TurnArtifactSource }) {
 	const styles = useThemedStyles(makeStyles);
 	const { ref, visible } = useInChatView();
-	const label = artifacts.length === 1 ? "1 Artifact" : `${artifacts.length} Artifacts`;
+	const label = artifacts.length === 1 ? "1 Memory" : `${artifacts.length} Memories`;
 	return (
 		<View ref={ref} style={styles.section} accessibilityLabel={label}>
 			<Text maxFontSizeMultiplier={fontScaleCap.chrome} style={styles.label}>{label}</Text>
