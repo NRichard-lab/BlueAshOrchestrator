@@ -143,6 +143,9 @@ type FileInput struct {
 	CreatedAt time.Time
 	// HistoryOnly records the version without making it the current file.
 	HistoryOnly bool
+	// Version, when set, is the version number to record (importers keep the
+	// original numbering). A version with that number already recorded is left as it is.
+	Version int
 }
 
 // CreateMemory records a new memory with no files.
@@ -276,14 +279,32 @@ func (s *Store) AddFile(ctx context.Context, memoryID string, in FileInput) (Att
 		}
 	}
 	var next int
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) + 1 FROM attachment_versions WHERE attachment_id = ?`, attachmentID).Scan(&next); err != nil {
+	var latest sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) + 1,
+		(SELECT sha256 FROM attachment_versions WHERE attachment_id = ? ORDER BY version DESC LIMIT 1)
+		FROM attachment_versions WHERE attachment_id = ?`, attachmentID, attachmentID).Scan(&next, &latest); err != nil {
 		return Attachment{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO attachment_versions
-		(attachment_id, version, sha256, size, content_type, mtime_ns, created_at, source, harness, restored_from)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		attachmentID, next, staged.sum, staged.size, contentType, modTime.UnixNano(), stamp(created), source, in.Harness, in.RestoredFrom); err != nil {
-		return Attachment{}, fmt.Errorf("record version: %w", err)
+	record := true
+	switch {
+	case in.Version > 0:
+		var have int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM attachment_versions WHERE attachment_id = ? AND version = ?`, attachmentID, in.Version).Scan(&have); err != nil {
+			return Attachment{}, err
+		}
+		next, record = in.Version, have == 0
+	case !in.HistoryOnly && latest.Valid && latest.String == staged.sum:
+		// The newest recorded version already is this content (history was
+		// imported first): it becomes current without a duplicate entry.
+		record = false
+	}
+	if record {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO attachment_versions
+			(attachment_id, version, sha256, size, content_type, mtime_ns, created_at, source, harness, restored_from)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			attachmentID, next, staged.sum, staged.size, contentType, modTime.UnixNano(), stamp(created), source, in.Harness, in.RestoredFrom); err != nil {
+			return Attachment{}, fmt.Errorf("record version: %w", err)
+		}
 	}
 	if !in.HistoryOnly {
 		if err := s.indexText(ctx, tx, mem, attachmentID, rel, staged.sum, staged.size); err != nil {
