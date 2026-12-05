@@ -420,6 +420,43 @@ export async function main() {
 		check("service returns when the folder is back", status?.state === "ready" && status.storeId === storeId && status.stats?.memories === 3, status);
 		check("content intact after the round trip", JSON.stringify(await servedContent()) === JSON.stringify(before));
 
+		// ================= 6b. the user moves the folder by hand and points the app at it
+		// The app has no move of its own. This is the supported way to relocate a store.
+		step("== the folder is moved by hand, then located");
+		await stopDaemon();
+		await nothingRunning("before the folder is moved by hand");
+		const elsewhere = join(root, "Moved-By-Hand");
+		renameSync(home, elsewhere);
+		await startDaemon();
+		status = (await api("GET", "/memories/store")).json;
+		check("the moved folder is reported missing, not replaced", status?.state === "missing" && !existsSync(home), status);
+		const noMove = await api("POST", "/memories/store/move", { path: join(root, "App-Move") });
+		check("the app offers no move of its own", noMove.status === 404 && !existsSync(join(root, "App-Move")), noMove.status);
+		const located = await cli("memory", "store", "locate", elsewhere);
+		check("`ao memory store locate` exits 0", located.code === 0, located.out.slice(0, 300));
+		status = (await api("GET", "/memories/store")).json;
+		check("the located folder is the same store, ready", status?.state === "ready" && status.storeId === storeId && lower(status.homePath) === lower(elsewhere) && status.stats?.memories === 3, status);
+		pointer = await readPointer();
+		check("the pointer names the located folder", lower(pointer?.HomePath ?? "") === lower(elsewhere) && pointer.StoreId === storeId, pointer);
+		check("every memory serves the same bytes from the located folder", JSON.stringify(await servedContent()) === JSON.stringify(before));
+		check("nothing was created where the folder used to be", !existsSync(home));
+		if (withEngine) {
+			const pgElsewhere = join(elsewhere, "hindsight", "pg0");
+			const engine = await waitEngine(10 * 60 * 1000);
+			const moved = (await processes()).filter((p) => /^postgres/i.test(p.Name) && lower(p.CommandLine ?? "").replaceAll("/", "\\").includes(lower(pgElsewhere)));
+			check("the search engine runs on the database in the located folder", engine.state === "running" && moved.length > 0, { engine, postgres: moved.length });
+			const answers = await byMeaning();
+			for (const a of answers) check(`"${a.query}" finds ${a.want} by meaning from the located folder`, a.available && a.hits[0]?.endsWith(a.want), a);
+		}
+		// Back where the rest of the run expects it, the same way.
+		await stopDaemon();
+		await nothingRunning("before the folder is moved back");
+		renameSync(elsewhere, home);
+		await startDaemon();
+		const back = await cli("memory", "store", "locate", home);
+		status = (await api("GET", "/memories/store")).json;
+		check("located again at its first place", back.code === 0 && status?.state === "ready" && status.storeId === storeId && lower(status.homePath) === lower(home), status);
+
 		// ================= 7. files an earlier version kept are copied in at the next start, source untouched
 		step("== files kept by an earlier version, on disposable data");
 		await stopDaemon();
