@@ -5317,5 +5317,11 @@
 	"settings.memories.emptyTrashConfirm_one": "Delete {{count}} memory for good",
 	"settings.memories.emptyTrashConfirm_other": "Delete {{count}} memories for good",
 	"settings.memories.cancel": "Cancel",
-	"settings.memories": "Memories"
+	"settings.memories": "Memories",
+	"settings.memories.fileCount_few": "{{count}} files",
+	"settings.memories.fileCount_many": "{{count}} files",
+	"settings.memories.trashDescription_few": "{{count}} memories are in the trash. They are kept until you empty it.",
+	"settings.memories.trashDescription_many": "{{count}} memories are in the trash. They are kept until you empty it.",
+	"settings.memories.emptyTrashConfirm_few": "Delete {{count}} memories for good",
+	"settings.memories.emptyTrashConfirm_many": "Delete {{count}} memories for good"
 }
