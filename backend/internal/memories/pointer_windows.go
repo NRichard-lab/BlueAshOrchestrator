@@ -29,7 +29,7 @@ func (r registryPointer) Read() (Pointer, bool, error) {
 	if err != nil {
 		return Pointer{}, false, fmt.Errorf("read memories pointer %s: %w", r.Location(), err)
 	}
-	defer k.Close()
+	defer func() { _ = k.Close() }()
 	home, _, err := k.GetStringValue("HomePath")
 	if errors.Is(err, registry.ErrNotExist) || strings.TrimSpace(home) == "" {
 		return Pointer{}, false, nil
@@ -52,7 +52,7 @@ func (r registryPointer) SetupChoice() (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	defer k.Close()
+	defer func() { _ = k.Close() }()
 	path, _, err := k.GetStringValue("SetupChoice")
 	return path, err == nil && strings.TrimSpace(path) != ""
 }
@@ -63,7 +63,7 @@ func (r registryPointer) ClearSetupChoice() error {
 	if err != nil {
 		return nil //nolint:nilerr // no key means no choice to clear
 	}
-	defer k.Close()
+	defer func() { _ = k.Close() }()
 	if err := k.DeleteValue("SetupChoice"); err != nil && !errors.Is(err, registry.ErrNotExist) {
 		return err
 	}
@@ -75,7 +75,7 @@ func (r registryPointer) Write(p Pointer) error {
 	if err != nil {
 		return fmt.Errorf("write memories pointer %s: %w", r.Location(), err)
 	}
-	defer k.Close()
+	defer func() { _ = k.Close() }()
 	if err := k.SetStringValue("HomePath", p.HomePath); err != nil {
 		return fmt.Errorf("write memories pointer %s: %w", r.Location(), err)
 	}

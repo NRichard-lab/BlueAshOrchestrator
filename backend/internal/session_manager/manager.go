@@ -27,10 +27,10 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/harnessupdate"
+	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 	"github.com/aoagents/agent-orchestrator/backend/internal/providerkeys"
-	"github.com/aoagents/agent-orchestrator/backend/internal/memories/sessionfiles"
 	"github.com/aoagents/agent-orchestrator/backend/internal/sessionguard"
 	"github.com/aoagents/agent-orchestrator/backend/internal/skillassets"
 	"github.com/aoagents/agent-orchestrator/backend/internal/termtheme"
@@ -430,10 +430,10 @@ type conversationSettingsStore interface {
 // the outbound ports. User-facing read-model assembly lives in the service package.
 type Manager struct {
 	fileVersions artifactVersionLister
-	runtime   runtimeController
-	agents    ports.AgentResolver
-	workspace ports.Workspace
-	store     Store
+	runtime      runtimeController
+	agents       ports.AgentResolver
+	workspace    ports.Workspace
+	store        Store
 	// forkSeeds copies a fork source's files into the fork's worktree.
 	forkSeeds forkSeedApplier
 	// claudeSessionFork copies a Claude session into a fork's worktree. It is
@@ -918,11 +918,11 @@ type Deps struct {
 	// FileVersions lists the recorded versions of session files, for a fork
 	// that copies them as an earlier turn left them.
 	FileVersions FileVersionLister
-	Runtime   runtimeController
-	Agents    ports.AgentResolver
-	Workspace ports.Workspace
-	Store     Store
-	Messenger ports.AgentMessenger
+	Runtime      runtimeController
+	Agents       ports.AgentResolver
+	Workspace    ports.Workspace
+	Store        Store
+	Messenger    ports.AgentMessenger
 	// Defaults supplies the daemon-owned default session interface for spawns that
 	// name no mode. Nil means always use the compatibility default.
 	Defaults SessionModeDefaults

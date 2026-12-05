@@ -50,27 +50,18 @@ func DocumentID(attachmentID string) string { return "att:" + attachmentID }
 // IndexQueue lists attachments of live memories whose current content has not
 // been sent to the engine, oldest first.
 func (s *Store) IndexQueue(ctx context.Context, limit int) ([]IndexItem, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, m.title, m.scope_kind, m.scope_id
+	type row struct{ id, title, kind, scope string }
+	pending, err := collect(ctx, s.db, func(rows *sql.Rows) (row, error) {
+		var r row
+		err := rows.Scan(&r.id, &r.title, &r.kind, &r.scope)
+		return r, err
+	}, `SELECT a.id, m.title, m.scope_kind, m.scope_id
 		FROM attachments a JOIN memories m ON m.id = a.memory_id
 		LEFT JOIN index_state i ON i.attachment_id = a.id
 		WHERE m.deleted_at IS NULL AND a.deleted_at IS NULL AND a.sha256 <> ''
 		  AND (i.attachment_id IS NULL OR i.status = 'pending' OR i.indexed_sha256 <> a.sha256)
 		ORDER BY a.created_at, a.id LIMIT ?`, limit)
 	if err != nil {
-		return nil, err
-	}
-	type row struct{ id, title, kind, scope string }
-	var pending []row
-	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.id, &r.title, &r.kind, &r.scope); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		pending = append(pending, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	out := make([]IndexItem, 0, len(pending))
@@ -93,7 +84,7 @@ func (s *Store) IndexRemovals(ctx context.Context) ([]IndexRemoval, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []IndexRemoval
 	for rows.Next() {
 		var r IndexRemoval
@@ -152,7 +143,7 @@ func (s *Store) IndexCounts(ctx context.Context) (map[string]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := map[string]int{}
 	for rows.Next() {
 		var state string

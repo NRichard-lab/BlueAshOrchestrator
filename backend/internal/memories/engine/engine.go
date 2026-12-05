@@ -37,6 +37,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
 // Instance is the pg0 instance name. It is fixed so the database for a store
@@ -184,7 +186,7 @@ func Start(ctx context.Context, opts Options) (*Engine, error) {
 		return nil, err
 	}
 	// Not CommandContext: the server outlives the request that started it and is ended by Stop.
-	e.cmd = exec.Command(opts.Runtime.APIExecutable) //nolint:gosec // the runtime path comes from the app's own runtime folder
+	e.cmd = process.Command(opts.Runtime.APIExecutable) //nolint:gosec // the runtime path comes from the app's own runtime folder
 	e.cmd.Env, e.cmd.Dir = e.env, opts.Runtime.Dir
 	e.cmd.Stdout, e.cmd.Stderr = logFile, logFile
 	hideWindow(e.cmd)
@@ -203,7 +205,11 @@ func Start(ctx context.Context, opts Options) (*Engine, error) {
 		select {
 		case <-e.exited:
 			_ = e.Stop(context.WithoutCancel(ctx))
-			return nil, fmt.Errorf("search engine exited while starting (%v); see %s", e.exitErr, filepath.Join(opts.Runtime.LogDir, "hindsight.log"))
+			exit := "exit status 0"
+			if e.exitErr != nil {
+				exit = e.exitErr.Error()
+			}
+			return nil, fmt.Errorf("search engine exited while starting (%s); see %s", exit, filepath.Join(opts.Runtime.LogDir, "hindsight.log"))
 		case <-ctx.Done():
 			_ = e.Stop(context.WithoutCancel(ctx))
 			return nil, ctx.Err()
@@ -263,7 +269,7 @@ func (e *Engine) environment(apiPort int) []string {
 func (e *Engine) healthy(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, e.BaseURL+"/health", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, e.BaseURL+"/health", http.NoBody)
 	resp, err := e.client.Do(req)
 	if err != nil {
 		return false
@@ -301,11 +307,11 @@ func (e *Engine) Stop(ctx context.Context) error {
 		}
 		stopCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(stopCtx, pg0, "stop", "--name", Instance) //nolint:gosec // fixed arguments, path from the app's runtime folder
+		cmd := process.CommandContext(stopCtx, pg0, "stop", "--name", Instance) //nolint:gosec // fixed arguments, path from the app's runtime folder
 		cmd.Env = e.env
 		hideWindow(cmd)
 		if out, stopErr := cmd.CombinedOutput(); stopErr != nil && !strings.Contains(strings.ToLower(string(out)), "not running") {
-			err = fmt.Errorf("stop search database: %v: %s", stopErr, strings.TrimSpace(string(out)))
+			err = fmt.Errorf("stop search database: %w: %s", stopErr, strings.TrimSpace(string(out)))
 		}
 	})
 	return err
@@ -316,8 +322,12 @@ func freePort() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port, nil
+	defer func() { _ = l.Close() }()
+	addr, ok := l.Addr().(*net.TCPAddr)
+	if !ok {
+		return 0, fmt.Errorf("no TCP port in %s", l.Addr())
+	}
+	return addr.Port, nil
 }
 
 // ---- client
@@ -359,7 +369,7 @@ func (e *Engine) call(ctx context.Context, method, path string, body, out any) (
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		return resp.StatusCode, err

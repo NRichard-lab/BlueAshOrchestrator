@@ -145,22 +145,11 @@ func (s *Store) EmptyTrash(ctx context.Context) (int, error) {
 		if err != nil {
 			return removed, err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT v.sha256 FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id WHERE a.memory_id = ?`, m.ID)
+		sums, err := collect(ctx, tx, scanString, `SELECT DISTINCT v.sha256 FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id WHERE a.memory_id = ?`, m.ID)
 		if err != nil {
 			_ = tx.Rollback()
 			return removed, err
 		}
-		var sums []string
-		for rows.Next() {
-			var sum string
-			if err := rows.Scan(&sum); err != nil {
-				rows.Close()
-				_ = tx.Rollback()
-				return removed, err
-			}
-			sums = append(sums, sum)
-		}
-		rows.Close()
 		for _, q := range []string{
 			`DELETE FROM attachment_versions WHERE attachment_id IN (SELECT id FROM attachments WHERE memory_id = ?)`,
 			`DELETE FROM share_links WHERE attachment_id IN (SELECT id FROM attachments WHERE memory_id = ?)`,
@@ -229,7 +218,7 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]Hit, err
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []Hit{}
 	for rows.Next() {
 		var h Hit
@@ -288,7 +277,7 @@ func (s *Store) ShareLinks(ctx context.Context, controlPlaneURL string) ([]Share
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []ShareLink{}
 	for rows.Next() {
 		var l ShareLink
@@ -335,20 +324,10 @@ type VerifyReport struct {
 // their hashes with the catalog. It changes nothing.
 func (s *Store) Verify(ctx context.Context) (VerifyReport, error) {
 	report := VerifyReport{Problems: []string{}}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT sha256 FROM attachment_versions ORDER BY sha256`)
+	sums, err := collect(ctx, s.db, scanString, `SELECT DISTINCT sha256 FROM attachment_versions ORDER BY sha256`)
 	if err != nil {
 		return report, err
 	}
-	var sums []string
-	for rows.Next() {
-		var sum string
-		if err := rows.Scan(&sum); err != nil {
-			rows.Close()
-			return report, err
-		}
-		sums = append(sums, sum)
-	}
-	rows.Close()
 	for _, sum := range sums {
 		if err := ctx.Err(); err != nil {
 			return report, err
@@ -437,7 +416,7 @@ func (s *Store) Export(ctx context.Context, ids []string, w io.Writer) (ExportMa
 		if err != nil {
 			return err
 		}
-		defer src.Close()
+		defer func() { _ = src.Close() }()
 		// Store, not deflate: an export is a lossless copy, and most large files are already compressed.
 		entry, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: modTime})
 		if err != nil {
@@ -611,7 +590,7 @@ func copyVerified(src, dst string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	info, err := in.Stat()
 	if err != nil {
 		return "", err

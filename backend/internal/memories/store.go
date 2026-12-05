@@ -26,18 +26,18 @@ const SchemaVersion = 1
 type State string
 
 const (
-	// StateUnconfigured: no pointer. The feature is off until the user chooses a folder.
+	// StateUnconfigured means there is no pointer. The feature is off until the user chooses a folder.
 	StateUnconfigured State = "unconfigured"
-	// StateReady: the pointer names a folder whose marker has the expected store id.
+	// StateReady means the pointer names a folder whose marker has the expected store id.
 	StateReady State = "ready"
-	// StateMissing: the pointer names a folder, or a marker in it, that is not there
+	// StateMissing means the pointer names a folder, or a marker in it, that is not there
 	// (an unplugged drive, a moved folder). Nothing is created in its place.
 	StateMissing State = "missing"
-	// StateMismatched: the folder holds a different store than the pointer expects.
+	// StateMismatched means the folder holds a different store than the pointer expects.
 	StateMismatched State = "mismatched"
-	// StateDamaged: the marker or the catalog cannot be read.
+	// StateDamaged means the marker or the catalog cannot be read.
 	StateDamaged State = "damaged"
-	// StateLocked: another process has the store open for writing.
+	// StateLocked means another process has the store open for writing.
 	StateLocked State = "locked"
 )
 
@@ -256,7 +256,7 @@ func Open(ctx context.Context, pointer PointerStore) (*Store, error) {
 	}
 	marker, err := ReadMarker(status.HomePath)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	store := &Store{home: status.HomePath, marker: marker, readOnly: status.ReadOnly, now: func() time.Time { return time.Now().UTC() }}
 	// The home exists and holds a marker, so taking the lock creates nothing but the lock file.
@@ -266,20 +266,20 @@ func Open(ctx context.Context, pointer PointerStore) (*Store, error) {
 		store.readOnly = true
 	case errors.Is(err, datadirlock.ErrUnsupported):
 	case err != nil:
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	default:
 		store.lock = lock
 	}
 	db, err := openCatalog(ctx, store.home, store.readOnly)
 	if err != nil {
 		store.release()
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	store.db = db
 	var catalogID string
 	if err := db.QueryRowContext(ctx, `SELECT value FROM store_meta WHERE key = 'store_id'`).Scan(&catalogID); err != nil {
 		_ = store.Close()
-		return nil, fmt.Errorf("%w: the catalog in %s cannot be read: %v", ErrUnavailable, store.home, err)
+		return nil, fmt.Errorf("%w: the catalog in %s cannot be read: %w", ErrUnavailable, store.home, err)
 	}
 	if catalogID != marker.StoreID {
 		_ = store.Close()
@@ -288,7 +288,7 @@ func Open(ctx context.Context, pointer PointerStore) (*Store, error) {
 	if !store.readOnly {
 		if err := store.sweepIncoming(); err != nil {
 			_ = store.Close()
-			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 	}
 	return store, nil

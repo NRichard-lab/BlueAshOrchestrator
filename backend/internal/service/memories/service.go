@@ -417,19 +417,19 @@ func (s *Service) provision(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer logFile.Close()
+	defer func() { _ = logFile.Close() }()
 	// A Python newer than the engine's packages fails at install, so the next
 	// one is tried; the log keeps every attempt.
 	var tried []string
 	for _, python := range pythons {
-		fmt.Fprintf(logFile, "== setting up with Python 3.%d at %s\n", python.Minor, python.Path)
+		_, _ = fmt.Fprintf(logFile, "== setting up with Python 3.%d at %s\n", python.Minor, python.Path)
 		if _, err = engine.Provision(ctx, python.Path, s.cfg.RuntimeRoot, logFile); err == nil {
 			return nil
 		}
 		if ctx.Err() != nil {
 			return err
 		}
-		fmt.Fprintf(logFile, "== failed with Python 3.%d: %v\n", python.Minor, err)
+		_, _ = fmt.Fprintf(logFile, "== failed with Python 3.%d: %v\n", python.Minor, err)
 		tried = append(tried, fmt.Sprintf("3.%d", python.Minor))
 	}
 	return fmt.Errorf("%w (tried Python %s; an internet connection is needed; details in %s)", err, strings.Join(tried, ", "), filepath.Join(logDir, "setup.log"))

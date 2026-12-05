@@ -28,11 +28,11 @@ type artifactRegisterResponse struct {
 
 func newArtifactCommand(ctx *commandContext) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:        "artifact",
-		Short:      "Renamed: use ao memory keep",
-		Hidden:     true,
-		Args:       cobra.NoArgs,
-		RunE:       func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+		Use:    "artifact",
+		Short:  "Renamed: use ao memory keep",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE:   func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	cmd.AddCommand(newMemoryKeepCommand(ctx, "add"))
 	return cmd

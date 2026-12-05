@@ -2,11 +2,13 @@ package controllers
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -560,14 +562,19 @@ func (c *MemoriesController) content(w http.ResponseWriter, r *http.Request) {
 			c.fail(w, r, err)
 			return
 		}
-		defer rc.Close()
+		defer func() { _ = rc.Close() }()
 		a, err := store.Attachment(r.Context(), id)
 		if err != nil {
 			c.fail(w, r, err)
 			return
 		}
 		w.Header().Set("ETag", `"`+v.SHA256+`"`)
-		serveMemoryContent(w, r, rc.(io.ReadSeeker), a.RelPath, v.ContentType, download)
+		seeker, ok := rc.(io.ReadSeeker)
+		if !ok {
+			c.fail(w, r, fmt.Errorf("version %d of %s cannot be read from the start", v.Version, a.RelPath))
+			return
+		}
+		serveMemoryContent(w, r, seeker, a.RelPath, v.ContentType, download)
 		return
 	}
 	f, a, err := store.OpenCurrent(r.Context(), id)
@@ -575,7 +582,7 @@ func (c *MemoriesController) content(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	w.Header().Set("ETag", `"`+a.SHA256+`"`)
 	serveMemoryContent(w, r, f, a.RelPath, a.ContentType, download)
 }
@@ -594,19 +601,19 @@ func (c *MemoriesController) file(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rel := chi.URLParam(r, "*")
-	for _, a := range m.Attachments {
-		if a.RelPath == rel {
-			f, _, err := store.OpenCurrent(r.Context(), a.ID)
-			if err != nil {
-				c.fail(w, r, err)
-				return
-			}
-			defer f.Close()
-			serveMemoryContent(w, r, f, a.RelPath, a.ContentType, false)
-			return
-		}
+	at := slices.IndexFunc(m.Attachments, func(a memories.Attachment) bool { return a.RelPath == rel })
+	if at < 0 {
+		c.fail(w, r, memories.ErrNotFound)
+		return
 	}
-	c.fail(w, r, memories.ErrNotFound)
+	a := m.Attachments[at]
+	f, _, err := store.OpenCurrent(r.Context(), a.ID)
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	serveMemoryContent(w, r, f, a.RelPath, a.ContentType, false)
 }
 
 // legacyFile answers a request that still names a session and an artifact
@@ -627,7 +634,7 @@ func (c *MemoriesController) legacyFile(w http.ResponseWriter, r *http.Request) 
 		c.fail(w, r, err)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	serveMemoryContent(w, r, f, a.RelPath, a.ContentType, false)
 }
 

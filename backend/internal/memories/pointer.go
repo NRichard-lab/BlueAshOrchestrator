@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// PointerFileEnv, when set, makes the pointer a JSON file at that path instead
+// PointerFileEnv names the variable that, when set, makes the pointer a JSON file at that path instead
 // of the per-user default. Tests and isolated test installs set it so they can
 // never read or change the user's real pointer.
 const PointerFileEnv = "AO_MEMORIES_POINTER_FILE"
@@ -55,6 +55,7 @@ func DefaultPointerStore() (PointerStore, error) {
 // FilePointer keeps the pointer in a JSON file.
 type FilePointer struct{ Path string }
 
+// Location is the file's path.
 func (f FilePointer) Location() string { return f.Path }
 
 func (f FilePointer) Read() (Pointer, bool, error) {

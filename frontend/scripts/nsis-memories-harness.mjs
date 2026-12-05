@@ -182,7 +182,15 @@ export async function main() {
 	const profilePg0Before = existsSync(profilePg0) ? statSync(profilePg0).mtimeMs : null;
 	const QUESTIONS = [["does uninstalling delete my files", "removal.md"], ["how long should the sauce cook", "kitchen.md"]];
 	const find = (dir, name, depth = 6) => { if (depth < 0 || !existsSync(dir)) return []; return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(join(dir, e.name), name, depth - 1) : e.name === name ? [join(dir, e.name)] : [])); };
-	const labProcesses = async () => (await processes()).filter((p) => under(p.ExecutablePath, root) || lower(p.CommandLine ?? "").includes(lower(root)));
+	// What runs from the lab, or was started on a path inside it. This harness, the shells that
+	// started it and anything else that merely names the lab in its arguments are not the lab's.
+	const labProcesses = async () => {
+		const all = await processes();
+		const mine = new Set([process.pid]);
+		for (let pid = process.ppid, hops = 0; pid && hops < 32 && !mine.has(pid); hops++) { mine.add(pid); pid = all.find((p) => p.ProcessId === pid)?.ParentProcessId; }
+		return all.filter((p) => !mine.has(p.ProcessId) && !lower(p.CommandLine ?? "").includes("nsis-memories-harness")
+			&& (under(p.ExecutablePath, root) || (/^(postgres|pg0|pg_ctl|python|hindsight)/i.test(p.Name) && lower(p.CommandLine ?? "").replaceAll("/", "\\").includes(lower(root)))));
+	};
 	async function waitEngine(ms) {
 		const started = Date.now();
 		let engine;
@@ -297,7 +305,7 @@ export async function main() {
 			report.engine.installed = existsSync(join(runtimeDir, "installed.json")) ? JSON.parse(readFileSync(join(runtimeDir, "installed.json"), "utf8")) : (existsSync(runtimeDir) ? readdirSync(runtimeDir) : null);
 			check("the runtime was installed in the lab, at the pinned versions", under(runtimeDir, runtimeRoot) && pinned.some((n) => /slim-1\.3\.1\.dist-info$/i.test(n)) && pinned.some((n) => /^flashrank-0\.2\.10\.dist-info$/i.test(n)), { runtimeDir, pinned });
 			const told = await cli("memory", "search", ...QUESTIONS[0][0].split(" "));
-			check("`ao memory search` answers by meaning", told.code === 0 && /By meaning:\s+Handbook \/ removal\.md/.test(told.out), told.out.slice(0, 400));
+			check("`ao memory search` answers by meaning", told.code === 0 && /By meaning:\s+Handbook \/ handbook\/removal\.md/.test(told.out), told.out.slice(0, 400));
 			const shownEngine = await cli("memory", "engine", "status");
 			check("`ao memory engine status` shows it running and where it is installed", shownEngine.code === 0 && /Search engine: running/.test(shownEngine.out) && shownEngine.out.includes(runtimeDir), shownEngine.out.slice(0, 300));
 

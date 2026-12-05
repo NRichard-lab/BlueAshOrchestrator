@@ -168,7 +168,7 @@ func (s *Store) ImportArtifacts(ctx context.Context, opts ImportOptions) (Import
 		return s.finishImport(ctx, report, err)
 	}
 	// Current files are stored twice (named file and version), so allow for both.
-	if free, ok := freeBytes(s.home); ok && free < uint64(need)*2+(64<<20) {
+	if free, ok := freeBytes(s.home); ok && free < uint64(need)*2+(64<<20) { //nolint:gosec // G115: a sum of file sizes is never negative
 		return s.finishImport(ctx, report, fmt.Errorf("not enough free space in %s: the import needs about %d MB and %d MB are free", s.home, (need*2)>>20, free>>20))
 	}
 
@@ -289,7 +289,7 @@ func (s *Store) importSession(ctx context.Context, report *ImportReport, catalog
 		_, err = s.AddFile(ctx, mem.ID, FileInput{RelPath: v.Path, Content: f, ExpectSHA256: v.SHA256, AttachmentID: byPath[v.Path].ID,
 			Source: source, Harness: v.Harness, ModTime: v.ModTime, CreatedAt: v.CreatedAt, RestoredFrom: v.RestoredFrom,
 			Version: v.Version, HistoryOnly: true, Unregistered: !byPath[v.Path].Registered})
-		f.Close()
+		_ = f.Close()
 		if err != nil {
 			fail(v.Path, fmt.Errorf("version %d: %w", v.Version, err))
 			continue
@@ -332,7 +332,7 @@ func (s *Store) importSession(ctx context.Context, report *ImportReport, catalog
 		_, known := byPath[rel]
 		a, err := s.AddFile(ctx, mem.ID, FileInput{RelPath: rel, Content: f, ExpectSHA256: sourceSum, AttachmentID: legacy.ID, Source: SourceImport,
 			ModTime: info.ModTime(), IsBundle: inBundle(rel), Unregistered: known && !legacy.Registered})
-		f.Close()
+		_ = f.Close()
 		if err != nil {
 			fail(rel, err)
 			continue
@@ -378,12 +378,14 @@ func (s *Store) importSession(ctx context.Context, report *ImportReport, catalog
 			if _, err := os.Stat(s.blobPath(d.Name())); err == nil {
 				return nil
 			}
-			f, err := os.Open(p)
+			// The file is named by its hash and is stored only if its content has that hash,
+			// so one swapped during the walk is refused, not kept.
+			f, err := os.Open(p) //nolint:gosec // G122: content is verified against its name below
 			if err != nil {
 				fail(filepath.ToSlash(filepath.Join(legacyVersionsDir, sub, d.Name())), err)
 				return nil
 			}
-			defer f.Close()
+			defer func() { _ = f.Close() }()
 			s.mu.Lock()
 			staged, err := s.stage(f)
 			if err == nil && staged.sum != d.Name() {
@@ -491,7 +493,7 @@ func (s *Store) ImportRuns(ctx context.Context) ([]ImportReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []ImportReport{}
 	for rows.Next() {
 		var r ImportReport
@@ -562,10 +564,8 @@ func dirBytes(ctx context.Context, dirs map[string]string) (int64, error) {
 	var total int64
 	for _, dir := range dirs {
 		err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return nil
-			}
-			if d.Type().IsRegular() {
+			// An entry that cannot be read is left out of the estimate; the copy reports it.
+			if walkErr == nil && d.Type().IsRegular() {
 				if info, err := d.Info(); err == nil {
 					total += info.Size()
 				}
@@ -614,9 +614,10 @@ func ReadLegacyCatalog(ctx context.Context, dataDir string) (*LegacyCatalog, err
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	for _, suffix := range []string{"", "-wal"} {
-		if err := copyFile(source+suffix, filepath.Join(tmp, "ao.db"+suffix)); err != nil && !(suffix != "" && errors.Is(err, fs.ErrNotExist)) {
+		// The database file must be there; its write-ahead log is there only while one exists.
+		if err := copyFile(source+suffix, filepath.Join(tmp, "ao.db"+suffix)); err != nil && (suffix == "" || !errors.Is(err, fs.ErrNotExist)) {
 			return nil, err
 		}
 	}
@@ -625,54 +626,65 @@ func ReadLegacyCatalog(ctx context.Context, dataDir string) (*LegacyCatalog, err
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	catalog := &LegacyCatalog{Sessions: map[string]LegacySession{}, Note: "read from a copy of " + source}
 
-	rows, err := db.QueryContext(ctx, `SELECT id, COALESCE(project_id, ''), harness, display_name, prompt, artifact_dir FROM sessions`)
+	sessions, err := collect(ctx, db, func(rows *sql.Rows) (LegacySession, error) {
+		var sess LegacySession
+		err := rows.Scan(&sess.ID, &sess.ProjectID, &sess.Harness, &sess.DisplayName, &sess.Prompt, &sess.ArtifactDir)
+		return sess, err
+	}, `SELECT id, COALESCE(project_id, ''), harness, display_name, prompt, artifact_dir FROM sessions`)
 	if err != nil {
 		return nil, fmt.Errorf("read sessions: %w", err)
 	}
-	for rows.Next() {
-		var sess LegacySession
-		if err := rows.Scan(&sess.ID, &sess.ProjectID, &sess.Harness, &sess.DisplayName, &sess.Prompt, &sess.ArtifactDir); err != nil {
-			rows.Close()
-			return nil, err
-		}
+	for _, sess := range sessions {
 		catalog.Sessions[sess.ID] = sess
 	}
-	rows.Close()
 
 	// Either artifact table may be missing in a database from an older version.
-	if rows, err := db.QueryContext(ctx, `SELECT id, session_id, path, registered_at IS NOT NULL, previous_paths, created_at FROM session_artifacts`); err == nil {
-		for rows.Next() {
-			var a LegacyArtifact
-			var previous, created string
-			if err := rows.Scan(&a.ID, &a.SessionID, &a.Path, &a.Registered, &previous, &created); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			_ = json.Unmarshal([]byte(previous), &a.PreviousPaths)
-			a.CreatedAt = parseStamp(created)
-			catalog.Artifacts = append(catalog.Artifacts, a)
+	if ok, err := hasTable(ctx, db, "session_artifacts"); err != nil {
+		return nil, err
+	} else if ok {
+		if catalog.Artifacts, err = collect(ctx, db, scanLegacyArtifact, `SELECT `+legacyArtifactColumns+` FROM session_artifacts`); err != nil {
+			return nil, fmt.Errorf("read artifacts: %w", err)
 		}
-		rows.Close()
 	}
-	if rows, err := db.QueryContext(ctx, `SELECT session_id, path, version, sha256, size, content_type, mtime, created_at, source, harness, restored_from
-		FROM session_artifact_versions ORDER BY session_id, path, version`); err == nil {
-		for rows.Next() {
-			var v LegacyVersion
-			var mtime int64
-			var created string
-			if err := rows.Scan(&v.SessionID, &v.Path, &v.Version, &v.SHA256, &v.Size, &v.ContentType, &mtime, &created, &v.Source, &v.Harness, &v.RestoredFrom); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			v.ModTime, v.CreatedAt = time.Unix(0, mtime).UTC(), parseStamp(created)
-			catalog.Versions = append(catalog.Versions, v)
+	if ok, err := hasTable(ctx, db, "session_artifact_versions"); err != nil {
+		return nil, err
+	} else if ok {
+		if catalog.Versions, err = collect(ctx, db, scanLegacyVersion, `SELECT `+legacyVersionColumns+` FROM session_artifact_versions ORDER BY session_id, path, version`); err != nil {
+			return nil, fmt.Errorf("read artifact versions: %w", err)
 		}
-		rows.Close()
 	}
 	return catalog, nil
+}
+
+const (
+	legacyArtifactColumns = `id, session_id, path, registered_at IS NOT NULL, previous_paths, created_at`
+	legacyVersionColumns  = `session_id, path, version, sha256, size, content_type, mtime, created_at, source, harness, restored_from`
+)
+
+func scanLegacyArtifact(rows *sql.Rows) (LegacyArtifact, error) {
+	var a LegacyArtifact
+	var previous, created string
+	if err := rows.Scan(&a.ID, &a.SessionID, &a.Path, &a.Registered, &previous, &created); err != nil {
+		return a, err
+	}
+	// Earlier names are a convenience for links; a row whose list cannot be read still imports.
+	_ = json.Unmarshal([]byte(previous), &a.PreviousPaths)
+	a.CreatedAt = parseStamp(created)
+	return a, nil
+}
+
+func scanLegacyVersion(rows *sql.Rows) (LegacyVersion, error) {
+	var v LegacyVersion
+	var mtime int64
+	var created string
+	if err := rows.Scan(&v.SessionID, &v.Path, &v.Version, &v.SHA256, &v.Size, &v.ContentType, &mtime, &created, &v.Source, &v.Harness, &v.RestoredFrom); err != nil {
+		return v, err
+	}
+	v.ModTime, v.CreatedAt = time.Unix(0, mtime).UTC(), parseStamp(created)
+	return v, nil
 }
 
 func copyFile(src, dst string) error {
@@ -680,7 +692,7 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -733,7 +745,7 @@ func ReadLegacySessionCatalog(ctx context.Context, dataDir, sessionID string) (*
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	catalog := &LegacyCatalog{Sessions: map[string]LegacySession{}}
 	var sess LegacySession
 	err = db.QueryRowContext(ctx, `SELECT id, COALESCE(project_id, ''), harness, display_name, prompt, artifact_dir FROM sessions WHERE id = ?`, sessionID).
@@ -744,37 +756,11 @@ func ReadLegacySessionCatalog(ctx context.Context, dataDir, sessionID string) (*
 	if err == nil {
 		catalog.Sessions[sess.ID] = sess
 	}
-	rows, err := db.QueryContext(ctx, `SELECT id, session_id, path, registered_at IS NOT NULL, previous_paths, created_at FROM session_artifacts WHERE session_id = ?`, sessionID)
-	if err != nil {
+	if catalog.Artifacts, err = collect(ctx, db, scanLegacyArtifact, `SELECT `+legacyArtifactColumns+` FROM session_artifacts WHERE session_id = ?`, sessionID); err != nil {
 		return nil, fmt.Errorf("read artifacts of %s: %w", sessionID, err)
 	}
-	for rows.Next() {
-		var a LegacyArtifact
-		var previous, created string
-		if err := rows.Scan(&a.ID, &a.SessionID, &a.Path, &a.Registered, &previous, &created); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		_ = json.Unmarshal([]byte(previous), &a.PreviousPaths)
-		a.CreatedAt = parseStamp(created)
-		catalog.Artifacts = append(catalog.Artifacts, a)
-	}
-	rows.Close()
-	rows, err = db.QueryContext(ctx, `SELECT session_id, path, version, sha256, size, content_type, mtime, created_at, source, harness, restored_from
-		FROM session_artifact_versions WHERE session_id = ? ORDER BY path, version`, sessionID)
-	if err != nil {
+	if catalog.Versions, err = collect(ctx, db, scanLegacyVersion, `SELECT `+legacyVersionColumns+` FROM session_artifact_versions WHERE session_id = ? ORDER BY path, version`, sessionID); err != nil {
 		return nil, fmt.Errorf("read artifact versions of %s: %w", sessionID, err)
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var v LegacyVersion
-		var mtime int64
-		var created string
-		if err := rows.Scan(&v.SessionID, &v.Path, &v.Version, &v.SHA256, &v.Size, &v.ContentType, &mtime, &created, &v.Source, &v.Harness, &v.RestoredFrom); err != nil {
-			return nil, err
-		}
-		v.ModTime, v.CreatedAt = time.Unix(0, mtime).UTC(), parseStamp(created)
-		catalog.Versions = append(catalog.Versions, v)
-	}
-	return catalog, rows.Err()
+	return catalog, nil
 }

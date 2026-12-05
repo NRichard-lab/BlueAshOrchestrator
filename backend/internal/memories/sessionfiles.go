@@ -85,7 +85,7 @@ func (f SessionFiles) ListSessionArtifacts(ctx context.Context, id domain.Sessio
 	if err != nil {
 		return nil, fmt.Errorf("list session files for %s: %w", id, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []domain.SessionArtifactRecord{}
 	for rows.Next() {
 		rec, err := scanSessionFile(rows, id)
@@ -137,20 +137,10 @@ func (f SessionFiles) AddSessionArtifacts(ctx context.Context, id domain.Session
 			return nil, false, fmt.Errorf("add session files for %s: %w", id, err)
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT rel_path FROM attachments WHERE memory_id = ? AND registered_at IS NOT NULL AND deleted_at IS NULL ORDER BY registered_at, rel_path`, memoryID)
+	registered, err := collect(ctx, tx, scanString, `SELECT rel_path FROM attachments WHERE memory_id = ? AND registered_at IS NOT NULL AND deleted_at IS NULL ORDER BY registered_at, rel_path`, memoryID)
 	if err != nil {
 		return nil, false, err
 	}
-	var registered []string
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			rows.Close()
-			return nil, false, err
-		}
-		registered = append(registered, p)
-	}
-	rows.Close()
 	if _, err := tx.ExecContext(ctx, `UPDATE memories SET updated_at = ? WHERE id = ?`, stamp(store.now()), memoryID); err != nil {
 		return nil, false, err
 	}
@@ -171,20 +161,9 @@ func insertSessionFile(ctx context.Context, tx *sql.Tx, memoryID, id, rel string
 
 // deleteAttachmentVersions removes an attachment's versions and returns their hashes.
 func deleteAttachmentVersions(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `DELETE FROM attachment_versions WHERE attachment_id IN (SELECT id FROM attachments WHERE `+where+`) RETURNING sha256`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var sums []string
-	for rows.Next() {
-		var sum string
-		if err := rows.Scan(&sum); err != nil {
-			return nil, err
-		}
-		sums = append(sums, sum)
-	}
-	return sums, rows.Err()
+	// where is one of two fixed conditions written at the call sites; every value is a bound argument.
+	query := `DELETE FROM attachment_versions WHERE attachment_id IN (SELECT id FROM attachments WHERE ` + where + `) RETURNING sha256` //nolint:gosec // G202: no caller text reaches the statement
+	return collect(ctx, tx, scanString, query, args...)
 }
 
 func one(res sql.Result, err error) error {
@@ -348,7 +327,7 @@ func (f SessionFiles) versions(ctx context.Context, id domain.SessionID, query s
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []domain.SessionArtifactVersion{}
 	for rows.Next() {
 		v, err := scanSessionVersion(rows, id)
@@ -422,19 +401,10 @@ func (f SessionFiles) AppendSessionArtifactVersion(ctx context.Context, v domain
 	}
 	var pruned []string
 	if keep > 0 && v.Version > int64(keep) {
-		rows, err := tx.QueryContext(ctx, `DELETE FROM attachment_versions WHERE attachment_id = ? AND version < ? RETURNING sha256`, attachmentID, v.Version-int64(keep)+1)
-		if err != nil {
+		var err error
+		if pruned, err = collect(ctx, tx, scanString, `DELETE FROM attachment_versions WHERE attachment_id = ? AND version < ? RETURNING sha256`, attachmentID, v.Version-int64(keep)+1); err != nil {
 			return fail(err)
 		}
-		for rows.Next() {
-			var sum string
-			if err := rows.Scan(&sum); err != nil {
-				rows.Close()
-				return fail(err)
-			}
-			pruned = append(pruned, sum)
-		}
-		rows.Close()
 	}
 	if err := store.indexText(ctx, tx, mem, attachmentID, v.Path, v.SHA256, v.Size); err != nil {
 		return fail(err)

@@ -145,10 +145,10 @@ func (c *commandContext) handleMCP(ctx context.Context, state *mcpState, line []
 }
 
 type mcpToolArgs struct {
-	HTML     string `json:"html"`
-	Title    string `json:"title"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
+	HTML   string `json:"html"`
+	Title  string `json:"title"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 	// Memory keeps the page in the session's memory folder. Artifact is its old name.
 	Memory   bool `json:"memory"`
 	Artifact bool `json:"artifact"`

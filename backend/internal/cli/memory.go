@@ -131,9 +131,9 @@ func newMemoryCommand(ctx *commandContext) *cobra.Command {
 				return err
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(w, "ID\tTITLE\tFILES\tSCOPE\tUPDATED")
+			_, _ = fmt.Fprintln(w, "ID\tTITLE\tFILES\tSCOPE\tUPDATED")
 			for _, m := range out.Memories {
-				fmt.Fprintf(w, "%s\t%s\t%d\t%s:%s\t%s\n", m.ID, m.Title, len(m.Attachments), m.ScopeKind, m.ScopeID, m.UpdatedAt)
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%d\t%s:%s\t%s\n", m.ID, m.Title, len(m.Attachments), m.ScopeKind, m.ScopeID, m.UpdatedAt)
 			}
 			return w.Flush()
 		},
@@ -152,12 +152,12 @@ func newMemoryCommand(ctx *commandContext) *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "%s\n  id: %s\n  scope: %s:%s\n", m.Title, m.ID, m.ScopeKind, m.ScopeID)
+			_, _ = fmt.Fprintf(out, "%s\n  id: %s\n  scope: %s:%s\n", m.Title, m.ID, m.ScopeKind, m.ScopeID)
 			if m.Note != "" {
-				fmt.Fprintf(out, "  note: %s\n", m.Note)
+				_, _ = fmt.Fprintf(out, "  note: %s\n", m.Note)
 			}
 			for _, a := range m.Attachments {
-				fmt.Fprintf(out, "  %s  (%d bytes, %d version(s), id %s)\n", a.RelPath, a.Size, a.VersionCount, a.ID)
+				_, _ = fmt.Fprintf(out, "  %s  (%d bytes, %d version(s), id %s)\n", a.RelPath, a.Size, a.VersionCount, a.ID)
 			}
 			return nil
 		},
@@ -178,27 +178,27 @@ func newMemoryCommand(ctx *commandContext) *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			print := func(label string, hits []memorySearchHit) {
-				fmt.Fprintf(out, "%s:\n", label)
+			show := func(label string, hits []memorySearchHit) {
+				_, _ = fmt.Fprintf(out, "%s:\n", label)
 				if len(hits) == 0 {
-					fmt.Fprintln(out, "  (nothing)")
+					_, _ = fmt.Fprintln(out, "  (nothing)")
 				}
 				for _, h := range hits {
-					fmt.Fprintf(out, "  %s / %s  (memory %s)\n", h.Title, h.RelPath, h.MemoryID)
+					_, _ = fmt.Fprintf(out, "  %s / %s  (memory %s)\n", h.Title, h.RelPath, h.MemoryID)
 					if s := strings.TrimSpace(strings.ReplaceAll(h.Snippet, "\n", " ")); s != "" {
-						fmt.Fprintf(out, "      %s\n", s)
+						_, _ = fmt.Fprintf(out, "      %s\n", s)
 					}
 				}
 			}
 			if res.SemanticAvailable {
-				print("By meaning", res.Semantic)
+				show("By meaning", res.Semantic)
 			} else {
-				fmt.Fprintln(out, "Search by meaning is off (the search engine is not running); showing word matches only.")
+				_, _ = fmt.Fprintln(out, "Search by meaning is off (the search engine is not running); showing word matches only.")
 			}
 			if res.SemanticError != "" {
-				fmt.Fprintf(out, "Search by meaning failed: %s\n", res.SemanticError)
+				_, _ = fmt.Fprintf(out, "Search by meaning failed: %s\n", res.SemanticError)
 			}
-			print("By words", res.Keyword)
+			show("By words", res.Keyword)
 			return nil
 		},
 	})
@@ -303,12 +303,12 @@ func newMemoryCommand(ctx *commandContext) *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "Import %s: %d session(s), %d file(s) copied, %d already there, %d version(s), %d share link(s), %d bytes.\n",
+			_, _ = fmt.Fprintf(out, "Import %s: %d session(s), %d file(s) copied, %d already there, %d version(s), %d share link(s), %d bytes.\n",
 				report.Status, report.Sessions, report.FilesImported, report.FilesAlreadyImported, report.VersionsImported, report.ShareLinksImported, report.BytesCopied)
 			for _, f := range report.Failures {
-				fmt.Fprintf(out, "  not imported: %s %s: %s\n", f.SessionID, f.Path, f.Error)
+				_, _ = fmt.Fprintf(out, "  not imported: %s %s: %s\n", f.SessionID, f.Path, f.Error)
 			}
-			fmt.Fprintf(out, "Report: %s\n", report.ReportPath)
+			_, _ = fmt.Fprintf(out, "Report: %s\n", report.ReportPath)
 			if report.Status != "complete" {
 				return errors.New("the import did not complete; run it again after fixing the cause")
 			}
@@ -373,35 +373,35 @@ func (c *commandContext) memoryAdd(ctx context.Context, out io.Writer, paths []s
 }
 
 func printMemoryStore(out io.Writer, s memoryStoreStatus) {
-	fmt.Fprintf(out, "State: %s\n", s.State)
+	_, _ = fmt.Fprintf(out, "State: %s\n", s.State)
 	if s.HomePath != "" {
-		fmt.Fprintf(out, "Folder: %s\n", s.HomePath)
+		_, _ = fmt.Fprintf(out, "Folder: %s\n", s.HomePath)
 	}
 	if s.StoreID != "" {
-		fmt.Fprintf(out, "Store id: %s\n", s.StoreID)
+		_, _ = fmt.Fprintf(out, "Store id: %s\n", s.StoreID)
 	}
 	if s.Reason != "" {
-		fmt.Fprintf(out, "Why: %s\n", s.Reason)
+		_, _ = fmt.Fprintf(out, "Why: %s\n", s.Reason)
 	}
 	if s.State == "unconfigured" {
-		fmt.Fprintf(out, "Suggested folder: %s\nCreate it with: ao memory store create \"%s\"\n", s.DefaultHome, s.DefaultHome)
+		_, _ = fmt.Fprintf(out, "Suggested folder: %s\nCreate it with: ao memory store create \"%s\"\n", s.DefaultHome, s.DefaultHome)
 	}
 	if s.ReadOnly {
-		fmt.Fprintln(out, "Read-only: another process has the store open, or it was written by a newer version.")
+		_, _ = fmt.Fprintln(out, "Read-only: another process has the store open, or it was written by a newer version.")
 	}
 	for _, w := range s.Warnings {
-		fmt.Fprintf(out, "Warning: %s\n", w)
+		_, _ = fmt.Fprintf(out, "Warning: %s\n", w)
 	}
 	if s.Stats != nil {
-		fmt.Fprintf(out, "Holds: %d memories, %d files, %d versions, %d bytes; %d in the trash\n", s.Stats.Memories, s.Stats.Attachments, s.Stats.Versions, s.Stats.Bytes, s.Stats.InTrash)
+		_, _ = fmt.Fprintf(out, "Holds: %d memories, %d files, %d versions, %d bytes; %d in the trash\n", s.Stats.Memories, s.Stats.Attachments, s.Stats.Versions, s.Stats.Bytes, s.Stats.InTrash)
 	}
-	fmt.Fprintf(out, "Location recorded in: %s\n", s.PointerLocation)
-	fmt.Fprintf(out, "Search engine: %s (Hindsight %s)\n", s.Engine.State, s.Engine.Version)
+	_, _ = fmt.Fprintf(out, "Location recorded in: %s\n", s.PointerLocation)
+	_, _ = fmt.Fprintf(out, "Search engine: %s (Hindsight %s)\n", s.Engine.State, s.Engine.Version)
 	if s.Engine.Error != "" {
-		fmt.Fprintf(out, "Search engine error: %s\n", s.Engine.Error)
+		_, _ = fmt.Fprintf(out, "Search engine error: %s\n", s.Engine.Error)
 	}
 	if s.LegacyArtifactSessions > 0 {
-		fmt.Fprintf(out, "Earlier artifacts: %d session folder(s) can be copied in with `ao memory import`.\n", s.LegacyArtifactSessions)
+		_, _ = fmt.Fprintf(out, "Earlier artifacts: %d session folder(s) can be copied in with `ao memory import`.\n", s.LegacyArtifactSessions)
 	}
 }
 
@@ -464,12 +464,12 @@ func newMemoryEngineCommand(ctx *commandContext) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	show := func(out io.Writer, e memoryEngineStatus) {
-		fmt.Fprintf(out, "Search engine: %s (Hindsight %s)\nRuntime folder: %s\n", e.State, e.Version, e.RuntimeDir)
+		_, _ = fmt.Fprintf(out, "Search engine: %s (Hindsight %s)\nRuntime folder: %s\n", e.State, e.Version, e.RuntimeDir)
 		if e.Error != "" {
-			fmt.Fprintf(out, "Error: %s\n", e.Error)
+			_, _ = fmt.Fprintf(out, "Error: %s\n", e.Error)
 		}
 		for state, n := range e.Index {
-			fmt.Fprintf(out, "  %s: %d file(s)\n", state, n)
+			_, _ = fmt.Fprintf(out, "  %s: %d file(s)\n", state, n)
 		}
 	}
 	cmd.AddCommand(&cobra.Command{
@@ -499,7 +499,7 @@ func newMemoryEngineCommand(ctx *commandContext) *cobra.Command {
 				}
 				show(cmd.OutOrStdout(), e)
 				if cmd.Name() == "setup" || cmd.Name() == "rebuild" {
-					fmt.Fprintln(cmd.OutOrStdout(), "This continues in the background. Check progress with `ao memory engine status`.")
+					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "This continues in the background. Check progress with `ao memory engine status`.")
 				}
 				return nil
 			},

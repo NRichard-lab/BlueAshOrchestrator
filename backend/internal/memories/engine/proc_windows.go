@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strconv"
 	"syscall"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
 const createNoWindow = 0x08000000
@@ -18,7 +20,7 @@ func hideWindow(cmd *exec.Cmd) {
 // killTree ends the server and the Python children it started. PostgreSQL is
 // not among them: pg0 detaches it, and Stop shuts it down properly afterwards.
 func killTree(cmd *exec.Cmd) {
-	kill := exec.Command("taskkill", "/PID", strconv.Itoa(cmd.Process.Pid), "/T", "/F") //nolint:gosec // fixed arguments
+	kill := process.Command("taskkill", "/PID", strconv.Itoa(cmd.Process.Pid), "/T", "/F") //nolint:gosec // fixed arguments
 	hideWindow(kill)
 	if err := kill.Run(); err != nil {
 		_ = cmd.Process.Kill()

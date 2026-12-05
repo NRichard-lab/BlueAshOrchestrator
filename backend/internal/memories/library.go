@@ -376,7 +376,7 @@ func (s *Store) addFromDisk(ctx context.Context, memoryID, file, rel, source, ha
 	if err != nil {
 		return Attachment{}, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
 		return Attachment{}, err
@@ -407,7 +407,7 @@ func (s *Store) Restore(ctx context.Context, attachmentID string, version int) (
 	if err != nil {
 		return Attachment{}, err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	return s.AddFile(ctx, current.MemoryID, FileInput{RelPath: current.RelPath, Content: rc, ExpectSHA256: v.SHA256, Source: SourceUser, RestoredFrom: version})
 }
 
@@ -612,7 +612,7 @@ func (s *Store) Versions(ctx context.Context, attachmentID string) ([]Version, e
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Version
 	for rows.Next() {
 		var v Version
@@ -674,21 +674,10 @@ func (s *Store) List(ctx context.Context, f ListFilter) ([]Memory, error) {
 	case !f.IncludeDeleted:
 		where = append(where, "deleted_at IS NULL")
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+memoryColumns+` FROM memories WHERE `+strings.Join(where, " AND ")+` ORDER BY pinned DESC, updated_at DESC, id`, args...)
+	// The conditions are fixed text chosen above; every value is a bound argument.
+	query := `SELECT ` + memoryColumns + ` FROM memories WHERE ` + strings.Join(where, " AND ") + ` ORDER BY pinned DESC, updated_at DESC, id` //nolint:gosec // G202: no caller text reaches the statement
+	out, err := collect(ctx, s.db, func(rows *sql.Rows) (Memory, error) { return scanMemory(rows) }, query, args...)
 	if err != nil {
-		return nil, err
-	}
-	var out []Memory
-	for rows.Next() {
-		m, err := scanMemory(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	for i := range out {
@@ -801,22 +790,13 @@ func scanAttachment(row scanner) (Attachment, error) {
 }
 
 func (s *Store) attachments(ctx context.Context, memoryID string) ([]Attachment, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+attachmentColumns+` FROM attachments a WHERE a.memory_id = ? AND a.deleted_at IS NULL AND (a.sha256 <> '' OR a.tracked = 1) ORDER BY a.rel_path`, memoryID)
+	out, err := collect(ctx, s.db, func(rows *sql.Rows) (Attachment, error) { return scanAttachment(rows) },
+		`SELECT `+attachmentColumns+` FROM attachments a WHERE a.memory_id = ? AND a.deleted_at IS NULL AND (a.sha256 <> '' OR a.tracked = 1) ORDER BY a.rel_path`, memoryID)
 	if err != nil {
 		return nil, err
 	}
-	out := []Attachment{}
-	for rows.Next() {
-		a, err := scanAttachment(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
+	if out == nil {
+		out = []Attachment{}
 	}
 	// A file tracked in a session's folder is listed before its content has been
 	// recorded as a version (and a file too large to version never is): its size
@@ -980,7 +960,7 @@ func (s *Store) placeCurrent(m Memory, rel, sum string, modTime time.Time) error
 	if err != nil {
 		return err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 	tmp, err := os.CreateTemp(filepath.Dir(target), ".placing-*")
 	if err != nil {
 		return err
@@ -1042,12 +1022,12 @@ func (s *Store) indexText(ctx context.Context, tx *sql.Tx, m Memory, attachmentI
 	return err
 }
 
-func hashFile(path string) (string, error) {
-	f, err := os.Open(path)
+func hashFile(file string) (string, error) {
+	f, err := os.Open(file)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err

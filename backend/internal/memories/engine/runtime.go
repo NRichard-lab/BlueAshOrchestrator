@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
 // The engine's runtime is a Python environment with Hindsight and its embedded
@@ -90,7 +91,7 @@ type Python struct {
 // instead of trusting whichever one is the default.
 func FindPythons(ctx context.Context) ([]Python, error) {
 	probe := func(name string, args ...string) (Python, bool) {
-		out, err := exec.CommandContext(ctx, name, append(args, "-c", "import sys; print(sys.version_info[0], sys.version_info[1], sys.executable)")...).Output() //nolint:gosec // interpreter names and paths from the launcher's own list
+		out, err := process.CommandContext(ctx, name, append(args, "-c", "import sys; print(sys.version_info[0], sys.version_info[1], sys.executable)")...).Output() //nolint:gosec // interpreter names and paths from the launcher's own list
 		if err != nil {
 			return Python{}, false
 		}
@@ -110,7 +111,7 @@ func FindPythons(ctx context.Context) ([]Python, error) {
 	}
 	if runtime.GOOS == "windows" {
 		// The launcher lists every installed interpreter, not only the default.
-		if out, err := exec.CommandContext(ctx, "py", "-0p").Output(); err == nil {
+		if out, err := process.CommandContext(ctx, "py", "-0p").Output(); err == nil {
 			for _, path := range launcherPaths(string(out)) {
 				add(probe(path))
 			}
@@ -187,7 +188,7 @@ func Provision(ctx context.Context, python, runtimeRoot string, log io.Writer) (
 		return Runtime{}, err
 	}
 	run := func(name string, args ...string) error {
-		cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // interpreter found by FindPythons, fixed arguments
+		cmd := process.CommandContext(ctx, name, args...) //nolint:gosec // interpreter found by FindPythons, fixed arguments
 		cmd.Stdout, cmd.Stderr = log, log
 		hideWindow(cmd)
 		return cmd.Run()
