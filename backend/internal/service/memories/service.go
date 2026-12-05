@@ -405,7 +405,7 @@ func (s *Service) provision(ctx context.Context) error {
 	if _, _, err := engine.Locate(s.cfg.RuntimeRoot); err == nil {
 		return nil
 	}
-	python, err := engine.FindPython(ctx)
+	pythons, err := engine.FindPythons(ctx)
 	if err != nil {
 		return err
 	}
@@ -418,8 +418,21 @@ func (s *Service) provision(ctx context.Context) error {
 		return err
 	}
 	defer logFile.Close()
-	_, err = engine.Provision(ctx, python, s.cfg.RuntimeRoot, logFile)
-	return err
+	// A Python newer than the engine's packages fails at install, so the next
+	// one is tried; the log keeps every attempt.
+	var tried []string
+	for _, python := range pythons {
+		fmt.Fprintf(logFile, "== setting up with Python 3.%d at %s\n", python.Minor, python.Path)
+		if _, err = engine.Provision(ctx, python.Path, s.cfg.RuntimeRoot, logFile); err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return err
+		}
+		fmt.Fprintf(logFile, "== failed with Python 3.%d: %v\n", python.Minor, err)
+		tried = append(tried, fmt.Sprintf("3.%d", python.Minor))
+	}
+	return fmt.Errorf("%w (tried Python %s; an internet connection is needed; details in %s)", err, strings.Join(tried, ", "), filepath.Join(logDir, "setup.log"))
 }
 
 // EngineStart starts the engine when its runtime is installed.

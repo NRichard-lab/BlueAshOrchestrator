@@ -6,11 +6,16 @@
 // It checks that a Memories store survives the app: it is created where the user said during
 // setup, stays byte-identical through an upgrade, an uninstall and an uninstall with
 // --delete-app-data, is found and reopened by a reinstall, and is reported missing (never
-// replaced by an empty one) when its folder is gone.
+// replaced by an empty one) when its folder is gone. It also checks search by meaning end to end:
+// the installed app sets up its pinned search engine (a download of about 2 GB, so this needs an
+// internet connection and Python 3.11 or newer), keeps the engine's database inside the chosen
+// Memories folder, and answers by meaning before and after a restart, an upgrade and a reinstall.
+// --skip-engine leaves that part out.
 //
 // What is REAL: the NSIS installers and uninstallers; the installer wizard, including its Memories
 // page, driven through UI Automation; the installed daemon binary, started from the install folder
-// and used through its HTTP API and its own `ao memory` CLI; the registry pointer it writes.
+// and used through its HTTP API and its own `ao memory` CLI; the registry pointer it writes; the
+// search engine that daemon downloads, installs and runs.
 // What is test-scoped: the build identity (own exe name, appId, install key, product name, and
 // therefore its own Memories pointer key and default folder). The desktop window is never opened:
 // the daemon is the component that owns Memories.
@@ -150,6 +155,8 @@ export async function main() {
 		"report/data.bin": randomBytes(2 * 1024 * 1024),
 		"notes ümläut 日本語.md": Buffer.from("# Findings\nThe uninstaller keeps user data.\n"),
 		"empty.bin": Buffer.alloc(0),
+		"handbook/removal.md": Buffer.from("# Removal\nWhen the program is taken off the computer, everything a person saved stays exactly where it was.\n"),
+		"handbook/kitchen.md": Buffer.from("# Kitchen\nSimmer the tomatoes with garlic and basil for twenty minutes, then season.\n"),
 	};
 	for (const [rel, data] of Object.entries(fixtures)) { mkdirSync(dirname(join(sources, rel)), { recursive: true }); writeFileSync(join(sources, rel), data); }
 	const expected = { "report/index.html": hash(fixtures["report/index.html"]), "report/assets/site.css": hash(fixtures["report/assets/site.css"]), "report/data.bin": hash(fixtures["report/data.bin"]) };
@@ -166,6 +173,64 @@ export async function main() {
 		}
 		return served;
 	}
+
+	// ---- search by meaning
+	const withEngine = !process.argv.includes("--skip-engine");
+	const runtimeRoot = join(root, "runtime");
+	const pgHome = join(home, "hindsight", "pg0");
+	const profilePg0 = join(process.env.USERPROFILE, ".pg0");
+	const profilePg0Before = existsSync(profilePg0) ? statSync(profilePg0).mtimeMs : null;
+	const QUESTIONS = [["does uninstalling delete my files", "removal.md"], ["how long should the sauce cook", "kitchen.md"]];
+	const find = (dir, name, depth = 6) => { if (depth < 0 || !existsSync(dir)) return []; return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(join(dir, e.name), name, depth - 1) : e.name === name ? [join(dir, e.name)] : [])); };
+	const labProcesses = async () => (await processes()).filter((p) => under(p.ExecutablePath, root) || lower(p.CommandLine ?? "").includes(lower(root)));
+	async function waitEngine(ms) {
+		const started = Date.now();
+		let engine;
+		for (;;) {
+			engine = (await api("GET", "/memories/store")).json?.engine;
+			if (engine?.state === "running" || engine?.state === "error" || Date.now() - started > ms) return { ...engine, waitedMs: Date.now() - started };
+			await sleep(5000);
+		}
+	}
+	/** Asks each question until the engine has indexed the library, and returns what came first. */
+	async function byMeaning(ms = 300000) {
+		const started = Date.now();
+		for (;;) {
+			const answers = [];
+			for (const [query, want] of QUESTIONS) {
+				const r = (await api("POST", "/memories/search", { query, limit: 5 })).json;
+				answers.push({ query, want, available: r?.semanticAvailable === true, error: r?.semanticError, hits: (r?.semantic ?? []).map((h) => h.relPath), keywordHits: (r?.keyword ?? []).length });
+			}
+			if (answers.every((a) => a.hits[0]?.endsWith(a.want)) || Date.now() - started > ms) return answers;
+			await sleep(5000);
+		}
+	}
+	/** The engine is the one this app installed, it runs under the installed daemon, and its database is in the chosen folder. */
+	async function engineChecks(when, waitMs) {
+		if (!withEngine) return;
+		const engine = await waitEngine(waitMs);
+		check(`search engine running ${when}`, engine.state === "running", engine);
+		const procs = await processes();
+		const self = procs.find((p) => p.ProcessId === daemon.pid);
+		check(`the daemon running it is the installed executable ${when}`, self && lower(self.ExecutablePath) === lower(daemonExe()), self?.ExecutablePath);
+		const server = procs.filter((p) => under(p.ExecutablePath, runtimeRoot) && /hindsight/i.test(`${p.Name} ${p.CommandLine}`));
+		check(`the engine process is the lab runtime's, started by that daemon ${when}`, server.some((p) => p.ParentProcessId === daemon.pid), server.map((p) => ({ exe: p.ExecutablePath, parent: p.ParentProcessId })));
+		const postgres = procs.filter((p) => /^postgres/i.test(p.Name));
+		const ours = postgres.filter((p) => lower(p.CommandLine ?? "").replaceAll("/", "\\").includes(lower(pgHome)));
+		check(`PostgreSQL runs on the database inside the chosen Memories folder ${when}`, ours.length > 0, postgres.map((p) => ({ exe: p.ExecutablePath, cmd: (p.CommandLine ?? "").slice(0, 300) })));
+		check(`the database is on disk under <Memories>\\hindsight\\pg0 ${when}`, find(pgHome, "PG_VERSION").length > 0, pgHome);
+		check(`no database appeared in the user profile ${when}`, (existsSync(profilePg0) ? statSync(profilePg0).mtimeMs : null) === profilePg0Before, profilePg0);
+		const answers = await byMeaning();
+		for (const a of answers) check(`"${a.query}" finds ${a.want} by meaning ${when}`, a.available && a.hits[0]?.endsWith(a.want), a);
+		report.engine[when] = { engine, answers, processes: (await labProcesses()).map((p) => ({ pid: p.ProcessId, parent: p.ParentProcessId, exe: p.ExecutablePath, cmd: (p.CommandLine ?? "").slice(0, 400) })) };
+	}
+	/** After the daemon stops, nothing of the lab may still run: an engine left behind would hold the folder open. */
+	async function nothingRunning(when) {
+		let left = await labProcesses();
+		for (let i = 0; i < 20 && left.length > 0; i++) { await sleep(1000); left = await labProcesses(); }
+		check(`no lab process is left running ${when}`, left.length === 0, left.map((p) => p.ExecutablePath));
+	}
+	report.engine = { tested: withEngine, runtimeRoot, pgHome };
 
 	let storeId;
 	try {
@@ -203,16 +268,47 @@ export async function main() {
 		check("memory created from a folder", created.status === 201 && created.json?.attachments?.length === 3, created.text.slice(0, 300));
 		const added = await cli("memory", "add", join(sources, "notes ümläut 日本語.md"), join(sources, "empty.bin"), "--title", "Notes");
 		check("`ao memory add` from the installed CLI exits 0", added.code === 0, added.out.slice(0, 300));
+		const handbook = await api("POST", "/memories", { scopeKind: "user", scopeId: "me", title: "Handbook", paths: [join(sources, "handbook")] });
+		check("a second memory created from a folder", handbook.status === 201 && handbook.json?.attachments?.length === 2, handbook.text.slice(0, 300));
 		const noteId = (await api("GET", "/memories")).json.memories.find((m) => m.title === "Notes").attachments.find((a) => a.relPath.endsWith(".md"));
 		const edit = await fetch(`${base()}/api/v1/memories/attachments/${noteId.id}/content`, { method: "PUT", headers: { "If-Match": `"${noteId.sha256}"` }, body: "# Findings\nEdited once.\n" });
 		check("edit recorded as a second version", edit.status === 200 && (await edit.json()).versionCount === 2);
 		const before = await servedContent();
 		check("stored bytes equal the source files", Object.entries(expected).every(([rel, sum]) => before[`Site review/${rel}`] === sum), before);
-		check("all 5 files are served", Object.keys(before).length === 5, Object.keys(before));
+		check("all 7 files are served", Object.keys(before).length === 7, Object.keys(before));
 		// The note was just edited, so search for a word only the new text has.
 		const search = await cli("memory", "search", "Edited");
 		check("`ao memory search` finds text by words", search.code === 0 && search.out.includes("Notes / notes"), search.out.slice(0, 300));
+
+		if (withEngine) {
+			// ================= 2b. the installed app sets up its search engine
+			step("== search engine: set up by the installed app (downloads about 2 GB)");
+			const off = await byMeaning(0);
+			check("before setup, search by meaning is reported as off and words still work", off.every((a) => !a.available && a.hits.length === 0), off);
+			const engineBefore = (await api("GET", "/memories/store")).json?.engine;
+			check("before setup the engine is reported as not installed", engineBefore?.state === "not_installed" && under(engineBefore.runtimeDir, runtimeRoot), engineBefore);
+			const setupRun = await cli("memory", "engine", "setup");
+			check("`ao memory engine setup` from the installed CLI exits 0", setupRun.code === 0, setupRun.out.slice(0, 300));
+			await engineChecks("after setup", 45 * 60 * 1000);
+			const runtimeDir = (await api("GET", "/memories/store")).json?.engine?.runtimeDir ?? "";
+			const packages = join(runtimeDir, "venv", "Lib", "site-packages");
+			const pinned = existsSync(packages) ? readdirSync(packages).filter((n) => /^(hindsight[_-]api[_-]slim|flashrank)-.*\.dist-info$/i.test(n)) : [];
+			report.engine.packages = pinned;
+			report.engine.installed = existsSync(join(runtimeDir, "installed.json")) ? JSON.parse(readFileSync(join(runtimeDir, "installed.json"), "utf8")) : (existsSync(runtimeDir) ? readdirSync(runtimeDir) : null);
+			check("the runtime was installed in the lab, at the pinned versions", under(runtimeDir, runtimeRoot) && pinned.some((n) => /slim-1\.3\.1\.dist-info$/i.test(n)) && pinned.some((n) => /^flashrank-0\.2\.10\.dist-info$/i.test(n)), { runtimeDir, pinned });
+			const told = await cli("memory", "search", ...QUESTIONS[0][0].split(" "));
+			check("`ao memory search` answers by meaning", told.code === 0 && /By meaning:\s+Handbook \/ removal\.md/.test(told.out), told.out.slice(0, 400));
+			const shownEngine = await cli("memory", "engine", "status");
+			check("`ao memory engine status` shows it running and where it is installed", shownEngine.code === 0 && /Search engine: running/.test(shownEngine.out) && shownEngine.out.includes(runtimeDir), shownEngine.out.slice(0, 300));
+
+			step("== search engine: restart of the installed daemon");
+			await stopDaemon();
+			await nothingRunning("after the daemon stopped");
+			await startDaemon();
+			await engineChecks("after a restart", 10 * 60 * 1000);
+		}
 		await stopDaemon();
+		await nothingRunning("before the upgrade");
 		const stored = await homeManifest();
 		check("store holds files and versions on disk", Object.keys(stored).some((k) => k.startsWith("library/")) && Object.keys(stored).some((k) => k.startsWith("versions/blobs/")), Object.keys(stored).length);
 
@@ -229,6 +325,7 @@ export async function main() {
 		check("every memory serves the same bytes after the upgrade", JSON.stringify(await servedContent()) === JSON.stringify(before));
 		const versions = (await api("GET", `/memories/attachments/${noteId.id}/versions`)).json?.versions ?? [];
 		check("version history kept through the upgrade", versions.length === 2, versions.length);
+		await engineChecks("after the upgrade", 10 * 60 * 1000);
 		await stopDaemon();
 		const afterUpgrade = await homeManifest();
 		await hostUntouched("after the upgrade");
@@ -258,10 +355,11 @@ export async function main() {
 		check("reinstall exits 0", re2.code === 0, re2.code);
 		await startDaemon();
 		status = (await api("GET", "/memories/store")).json;
-		check("reinstalled app reopens the same store without being told where it is", status?.state === "ready" && status.storeId === storeId && status.homePath === home && status.stats?.memories === 2, status);
+		check("reinstalled app reopens the same store without being told where it is", status?.state === "ready" && status.storeId === storeId && status.homePath === home && status.stats?.memories === 3, status);
 		check("every memory serves the same bytes after reinstall", JSON.stringify(await servedContent()) === JSON.stringify(before));
 		const shown = await cli("memory", "store", "status");
 		check("`ao memory store status` shows the exact folder", shown.code === 0 && shown.out.includes(`Folder: ${home}`), shown.out.slice(0, 300));
+		await engineChecks("after uninstall and reinstall", 10 * 60 * 1000);
 		await stopDaemon();
 
 		// ================= 6. the folder goes missing: reported, never replaced
@@ -276,29 +374,34 @@ export async function main() {
 		const listRefused = await cli("memory", "ls");
 		check("`ao memory ls` exits non-zero and says why", listRefused.code === 1 && /not there/.test(listRefused.out), listRefused.out.slice(0, 300));
 		check("no empty store was created in its place", !existsSync(home));
+		if (withEngine) check("the search engine does not start without its folder", (await api("GET", "/memories/store")).json?.engine?.state !== "running" && !(await processes()).some((p) => /^postgres/i.test(p.Name) && lower(p.CommandLine ?? "").includes(lower(root))));
 		check("pointer still names the missing folder", (await readPointer())?.HomePath === home && (await readPointer())?.StoreId === storeId);
 		await stopDaemon();
+		await nothingRunning("before the folder returns");
 		renameSync(parked, home);
 		await startDaemon();
 		status = (await api("GET", "/memories/store")).json;
-		check("service returns when the folder is back", status?.state === "ready" && status.storeId === storeId && status.stats?.memories === 2, status);
+		check("service returns when the folder is back", status?.state === "ready" && status.storeId === storeId && status.stats?.memories === 3, status);
 		check("content intact after the round trip", JSON.stringify(await servedContent()) === JSON.stringify(before));
 
-		// ================= 7. artifacts left by an earlier version are copied in, source untouched
-		step("== legacy artifacts import on disposable data");
+		// ================= 7. files an earlier version kept are copied in at the next start, source untouched
+		step("== files kept by an earlier version, on disposable data");
+		await stopDaemon();
+		await nothingRunning("before the earlier files are placed");
 		const legacy = join(inst, "data", "artifacts", "old-session-1");
 		mkdirSync(join(legacy, "charts"), { recursive: true });
 		writeFileSync(join(legacy, "summary.md"), "# Old deliverable\n");
 		writeFileSync(join(legacy, "charts", "q3.svg"), "<svg/>");
 		const legacyBefore = await manifest(join(inst, "data", "artifacts"));
-		const imported = (await api("POST", "/memories/import")).json;
-		check("import completes", imported?.status === "complete" && imported.filesImported === 2 && imported.failures.length === 0, imported);
-		check("import left its source byte-identical", JSON.stringify(legacyBefore) === JSON.stringify(await manifest(join(inst, "data", "artifacts"))));
-		const again = (await api("POST", "/memories/import")).json;
-		check("a second import copies nothing", again?.filesImported === 0 && again.filesAlreadyImported === 2, again);
+		await startDaemon();
 		const afterImport = await servedContent();
+		check("the app copied them into the store at start, without being asked", Object.keys(afterImport).length === Object.keys(before).length + 2, Object.keys(afterImport));
+		check("the copy left its source byte-identical", JSON.stringify(legacyBefore) === JSON.stringify(await manifest(join(inst, "data", "artifacts"))));
+		const again = (await api("POST", "/memories/import")).json;
+		check("asking again copies nothing", again?.status === "complete" && again.filesImported === 0 && again.filesAlreadyImported === 2 && again.failures.length === 0, again);
 		check("imported files serve their original bytes", Object.entries(afterImport).some(([k, v]) => k.endsWith("/summary.md") && v === hash("# Old deliverable\n")) && Object.entries(afterImport).some(([k, v]) => k.endsWith("/charts/q3.svg") && v === hash("<svg/>")), Object.keys(afterImport));
 		await stopDaemon();
+		await nothingRunning("at the end");
 		await hostUntouched("after the reinstall and import");
 		report.passedBeforeCleanup = report.checks.every((c) => c.ok);
 	} catch (err) {
@@ -325,7 +428,16 @@ export async function main() {
 		} else if (pointer) cleanup.pointerKey = "left: it does not point into the lab";
 		cleanup.pointerLeft = await readPointer();
 		cleanup.registryLeft = [...(await uninstallKeys()).filter((x) => x.DisplayName.startsWith(product)).map((x) => x.key), ...(await installKeys()).filter((x) => under(x.InstallLocation, root)).map((x) => x.key)];
-		cleanup.processesLeft = (await processes()).filter((p) => under(p.ExecutablePath, root)).map((p) => p.ExecutablePath);
+		// A failed run can leave the lab's own engine running. Only processes that run from the lab, or
+		// were started on a path inside it, are ended; the lab root is unique to this run.
+		const strays = await labProcesses();
+		if (strays.length > 0) {
+			cleanup.straysEnded = strays.map((p) => ({ pid: p.ProcessId, exe: p.ExecutablePath }));
+			for (const p of strays) await ps(`Stop-Process -Id ${p.ProcessId} -Force -ErrorAction SilentlyContinue`);
+			await sleep(3000);
+		}
+		cleanup.processesLeft = (await labProcesses()).map((p) => p.ExecutablePath);
+		cleanup.profilePg0Changed = (existsSync(profilePg0) ? statSync(profilePg0).mtimeMs : null) !== profilePg0Before;
 		// The disposable store is deleted by hand here, as a user would: nothing in the app does it.
 		try { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (e) { cleanup.rmError = String(e.message); }
 		cleanup.labRootRemoved = !existsSync(root);
@@ -338,7 +450,7 @@ export async function main() {
 		report.host.installs = hostAfter.installs.map((i) => ({ key: i.key, dir: i.dir, pids: i.pids.length }));
 		report.finishedAt = new Date().toISOString();
 		report.passed = !report.error && report.checks.length > 0 && report.checks.every((c) => c.ok) && report.host.changes.length === 0
-			&& cleanup.registryLeft.length === 0 && cleanup.pointerLeft === null && cleanup.processesLeft.length === 0 && cleanup.labRootRemoved && !cleanup.defaultHomeCreated;
+			&& cleanup.registryLeft.length === 0 && cleanup.pointerLeft === null && cleanup.processesLeft.length === 0 && cleanup.labRootRemoved && !cleanup.defaultHomeCreated && !cleanup.profilePg0Changed && !cleanup.straysEnded;
 		writeFileSync(join(out, "nsis-memories.json"), JSON.stringify(report, null, 2));
 	}
 	return report;

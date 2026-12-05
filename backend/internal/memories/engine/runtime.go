@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -74,28 +75,99 @@ func FromVenv(venv, dir string) (Runtime, error) {
 	return rt, nil
 }
 
-// FindPython returns a Python 3.11 or newer on this machine, which Hindsight needs.
-func FindPython(ctx context.Context) (string, error) {
-	candidates := [][]string{{"python3"}, {"python"}}
-	if runtime.GOOS == "windows" {
-		candidates = [][]string{{"py", "-3"}, {"python"}, {"python3"}}
-	}
-	for _, c := range candidates {
-		out, err := exec.CommandContext(ctx, c[0], append(c[1:], "-c", "import sys; print(sys.version_info[0], sys.version_info[1], sys.executable)")...).Output() //nolint:gosec // fixed interpreter names
+// ErrNoPython is returned when no usable Python is installed.
+var ErrNoPython = errors.New("Python 3.11 or newer is needed to set up the search engine, and none was found. Install it from python.org, then try again")
+
+// Python is an interpreter Hindsight could be installed with.
+type Python struct {
+	Path  string
+	Minor int
+}
+
+// FindPythons returns every Python 3.11 or newer on this machine, the ones
+// most likely to have prebuilt packages first. The newest Python is often
+// ahead of the packages Hindsight depends on, so setup tries each in turn
+// instead of trusting whichever one is the default.
+func FindPythons(ctx context.Context) ([]Python, error) {
+	probe := func(name string, args ...string) (Python, bool) {
+		out, err := exec.CommandContext(ctx, name, append(args, "-c", "import sys; print(sys.version_info[0], sys.version_info[1], sys.executable)")...).Output() //nolint:gosec // interpreter names and paths from the launcher's own list
 		if err != nil {
-			continue
+			return Python{}, false
 		}
 		fields := strings.SplitN(strings.TrimSpace(string(out)), " ", 3)
 		if len(fields) != 3 {
-			continue
+			return Python{}, false
 		}
 		major, _ := strconv.Atoi(fields[0])
 		minor, _ := strconv.Atoi(fields[1])
-		if major == 3 && minor >= 11 {
-			return fields[2], nil
+		return Python{Path: fields[2], Minor: minor}, major == 3
+	}
+	var found []Python
+	add := func(p Python, ok bool) {
+		if ok {
+			found = append(found, p)
 		}
 	}
-	return "", errors.New("Python 3.11 or newer is needed to set up the search engine, and none was found")
+	if runtime.GOOS == "windows" {
+		// The launcher lists every installed interpreter, not only the default.
+		if out, err := exec.CommandContext(ctx, "py", "-0p").Output(); err == nil {
+			for _, path := range launcherPaths(string(out)) {
+				add(probe(path))
+			}
+		}
+		add(probe("py", "-3"))
+	} else {
+		for _, name := range []string{"python3.12", "python3.13", "python3.14", "python3.11"} {
+			add(probe(name))
+		}
+	}
+	add(probe("python3"))
+	add(probe("python"))
+	ordered := orderPythons(found)
+	if len(ordered) == 0 {
+		return nil, ErrNoPython
+	}
+	return ordered, nil
+}
+
+// launcherPaths reads the interpreter paths out of `py -0p`, whose lines look
+// like " -V:3.14 *        C:\Python314\python.exe".
+func launcherPaths(listing string) []string {
+	var paths []string
+	for _, line := range strings.Split(listing, "\n") {
+		line = strings.TrimSpace(line)
+		if i := strings.Index(line, `:\`); i > 0 && strings.HasPrefix(line, "-") {
+			paths = append(paths, line[i-1:])
+		}
+	}
+	return paths
+}
+
+// pythonPreference ranks minor versions: the releases that have been out long
+// enough for every dependency to publish packages for them come first.
+var pythonPreference = map[int]int{12: 0, 13: 1, 14: 2, 11: 3}
+
+// orderPythons drops interpreters older than 3.11 and duplicates, and puts the
+// rest in the order setup should try them.
+func orderPythons(found []Python) []Python {
+	seen := map[string]bool{}
+	var out []Python
+	for _, p := range found {
+		key := strings.ToLower(filepath.Clean(p.Path))
+		if p.Minor < 11 || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, p)
+	}
+	rank := func(p Python) int {
+		if r, ok := pythonPreference[p.Minor]; ok {
+			return r
+		}
+		return len(pythonPreference) + p.Minor // newer, untested releases last, oldest of them first
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out
 }
 
 // Provision sets up the runtime under runtimeRoot from Requirements. It
@@ -115,7 +187,7 @@ func Provision(ctx context.Context, python, runtimeRoot string, log io.Writer) (
 		return Runtime{}, err
 	}
 	run := func(name string, args ...string) error {
-		cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // interpreter found by FindPython, fixed arguments
+		cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // interpreter found by FindPythons, fixed arguments
 		cmd.Stdout, cmd.Stderr = log, log
 		hideWindow(cmd)
 		return cmd.Run()

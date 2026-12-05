@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -352,5 +353,31 @@ func TestRealEngineIndexesSearchesAndSurvivesRestart(t *testing.T) {
 	}
 	if verify, _ := store.Verify(ctx); len(verify.Problems) != 0 {
 		t.Fatalf("the library changed during engine work: %v", verify.Problems)
+	}
+}
+
+func TestOrderPythonsPrefersEstablishedReleases(t *testing.T) {
+	got := orderPythons([]Python{
+		{Path: `C:\Python315\python.exe`, Minor: 15},
+		{Path: `C:\Python314\python.exe`, Minor: 14},
+		{Path: `C:\Python310\python.exe`, Minor: 10},
+		{Path: `c:\python314\PYTHON.exe`, Minor: 14},
+		{Path: `C:\Python312\python.exe`, Minor: 12},
+		{Path: `C:\Python316\python.exe`, Minor: 16},
+	})
+	var minors []int
+	for _, p := range got {
+		minors = append(minors, p.Minor)
+	}
+	if want := []int{12, 14, 15, 16}; !reflect.DeepEqual(minors, want) {
+		t.Fatalf("order = %v, want %v", minors, want)
+	}
+}
+
+func TestLauncherPathsReadsEveryInstalledInterpreter(t *testing.T) {
+	listing := " -V:3.15 *        " + `C:\Python315\python.exe` + "\r\n -V:3.14          " + `C:\Users\me\AppData\Local\Programs\Python\Python314\python.exe` + "\r\n"
+	want := []string{`C:\Python315\python.exe`, `C:\Users\me\AppData\Local\Programs\Python\Python314\python.exe`}
+	if got := launcherPaths(listing); !reflect.DeepEqual(got, want) {
+		t.Fatalf("paths = %q, want %q", got, want)
 	}
 }
