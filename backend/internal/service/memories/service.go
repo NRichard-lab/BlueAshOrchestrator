@@ -336,17 +336,6 @@ func (s *Service) Locate(ctx context.Context, path string) (Status, error) {
 	return s.Status(ctx), nil
 }
 
-func (s *Service) stopEngineAndCloseStore(ctx context.Context) {
-	s.stopEngine(ctx)
-	s.mu.Lock()
-	store := s.store
-	s.store = nil
-	s.mu.Unlock()
-	if store != nil {
-		_ = store.Close()
-	}
-}
-
 // Import copies the legacy artifacts under the app data directory into the store.
 func (s *Service) Import(ctx context.Context) (memories.ImportReport, error) {
 	store, err := s.Store(ctx)
