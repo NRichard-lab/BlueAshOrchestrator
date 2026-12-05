@@ -274,6 +274,9 @@ type Service struct {
 	// service tests that construct Service directly; ClaimPR degrades to
 	// relying on the poller in that case.
 	outputTypeReconciler outputTypeReconciler
+	// artifactKeeper copies a session's artifacts into the user's Memories store
+	// before anything deletes them. Nil when there is no Memories service.
+	artifactKeeper ArtifactKeeper
 	// artifactDeleter deletes a session's artifact files and version rows. Nil
 	// makes DeleteArtifacts fail rather than delete outside the capture lock.
 	artifactDeleter artifactDeleter
@@ -1261,6 +1264,29 @@ func (s *Service) RequestKill(ctx context.Context, id domain.SessionID) (session
 	return result, nil
 }
 
+// ArtifactKeeper copies a session's artifacts into the user's Memories store.
+// It returns nil when no store has been chosen (nothing to keep them in), and
+// an error when a store is configured but the copy did not complete.
+type ArtifactKeeper interface {
+	KeepSession(ctx context.Context, id domain.SessionID) error
+}
+
+// SetArtifactKeeper wires the Memories service after both services exist.
+func (s *Service) SetArtifactKeeper(k ArtifactKeeper) { s.artifactKeeper = k }
+
+// keepArtifacts copies the session's artifacts into Memories before they are
+// deleted. A configured store that cannot take them stops the deletion: the
+// files in the session folder may be the only copy.
+func (s *Service) keepArtifacts(ctx context.Context, id domain.SessionID) error {
+	if s.artifactKeeper == nil {
+		return nil
+	}
+	if err := s.artifactKeeper.KeepSession(ctx, id); err != nil {
+		return apierr.Conflict("SESSION_ARTIFACTS_NOT_KEPT", "This session's files could not be copied into Memories, so it was not deleted: "+err.Error(), nil)
+	}
+	return nil
+}
+
 // artifactDeleter deletes a session's artifact files and version rows. The
 // production implementation is *artifactversions.Capturer.
 type artifactDeleter interface {
@@ -1306,6 +1332,9 @@ func (s *Service) DeleteArtifacts(ctx context.Context, id domain.SessionID) erro
 	if s.artifactDeleter == nil {
 		return fmt.Errorf("delete artifacts %s: no artifact deleter", id)
 	}
+	if err := s.keepArtifacts(ctx, id); err != nil {
+		return err
+	}
 	// The deleter only touches <dataDir>/artifacts/<id>. A row whose files live
 	// elsewhere (written under another data dir) is refused rather than
 	// reported deleted while its files stay where the UI reads them.
@@ -1340,6 +1369,10 @@ func (s *Service) Delete(ctx context.Context, id domain.SessionID, cleanup bool)
 	deleter, ok := s.manager.(sessionDeleteCommander)
 	if !ok {
 		return apierr.NotImplemented("SESSION_DELETE_UNSUPPORTED", "Session deletion is not supported by this daemon")
+	}
+	// Before the record goes: the copy takes its title and project from it.
+	if err := s.keepArtifacts(ctx, id); err != nil {
+		return err
 	}
 	if err := deleter.DeleteSession(ctx, id, cleanup); err != nil {
 		return toAPIError(err)

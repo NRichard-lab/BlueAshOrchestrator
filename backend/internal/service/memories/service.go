@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories"
 	"github.com/aoagents/agent-orchestrator/backend/internal/memories/engine"
 )
@@ -559,4 +560,37 @@ func (s *Service) Changed() {
 			}
 		}
 	}()
+}
+
+// KeepSession copies a session's artifacts into the store, so they outlive
+// the session. It returns nil when no store has been chosen: there is nowhere
+// to keep them, and the feature is off. With a store configured it returns an
+// error unless every file is safely in it, so a caller about to delete the
+// session's folder can stop.
+func (s *Service) KeepSession(ctx context.Context, id domain.SessionID) error {
+	if memories.Inspect(s.cfg.Pointer).State == memories.StateUnconfigured {
+		return nil
+	}
+	store, err := s.Store(ctx)
+	if err != nil {
+		return err
+	}
+	catalog, err := memories.ReadLegacySessionCatalog(ctx, s.cfg.DataDir, string(id))
+	if err != nil {
+		// Without the database the files are still kept, under Recovered.
+		s.log.Warn("memories: session rows not readable, keeping files only", "session", id, "err", err)
+		catalog = nil
+	}
+	report, err := store.ImportSession(ctx, s.cfg.DataDir, string(id), catalog)
+	if err != nil {
+		return err
+	}
+	if len(report.Failures) > 0 {
+		f := report.Failures[0]
+		return fmt.Errorf("%d file(s) could not be copied into Memories, first %s: %s", len(report.Failures), f.Path, f.Error)
+	}
+	if report.FilesImported > 0 || report.VersionsImported > 0 {
+		s.Changed()
+	}
+	return nil
 }

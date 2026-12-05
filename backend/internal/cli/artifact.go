@@ -76,6 +76,7 @@ func (c *commandContext) artifactAdd(ctx context.Context, out io.Writer, paths [
 func artifactAddSummary(r artifactRegisterResponse) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Registered %s.\n", strings.Join(r.Registered, ", "))
+	b.WriteString("Registered files are also kept as a memory in the user's Memories folder, when they have one.\n")
 	if r.OtherFiles > 0 {
 		noun := "files stay"
 		if r.OtherFiles == 1 {

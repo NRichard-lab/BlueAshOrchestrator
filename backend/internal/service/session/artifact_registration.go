@@ -63,6 +63,16 @@ func (s *Service) RegisterArtifacts(ctx context.Context, id domain.SessionID, re
 			result.OtherRootFiles = append(result.OtherRootFiles, file.Path)
 		}
 	}
+	// A registered deliverable is kept as a memory, so it outlives the session.
+	// Best effort here: deleting the session copies again and insists on it.
+	if s.artifactKeeper != nil {
+		keeper, background := s.artifactKeeper, context.WithoutCancel(ctx)
+		go func() {
+			if err := keeper.KeepSession(background, id); err != nil && s.logger != nil {
+				s.logger.Warn("keep registered artifacts as memories", "session", id, "err", err)
+			}
+		}()
+	}
 	return result, nil
 }
 

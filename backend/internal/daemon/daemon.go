@@ -1246,6 +1246,8 @@ func Run(buildVersion string) (retErr error) {
 	memoriesSvc := startMemories(ctx, cfg, log)
 	if memoriesSvc != nil {
 		defer memoriesSvc.Close(context.WithoutCancel(ctx))
+		// A session's files are copied into Memories before the session is deleted.
+		sessionSvc.SetArtifactKeeper(memoriesSvc)
 	}
 	srv, err := httpd.NewWithDeps(cfg, log, termMgr, httpd.APIDeps{
 		Memories:           memoriesSvc,

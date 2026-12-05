@@ -33,6 +33,10 @@ ao artifact add report.html
 The command prints how many files stay unlisted and names the ones at the root
 of the directory. If one of those is a deliverable, register it too.
 
+A registered deliverable is also kept as a memory in the user's Memories
+folder, when they have one, so it outlives the session: see
+[memory.md](memory.md). Deleting the session does not delete it.
+
 `ao report --artifact` does not register a file. Neither does keeping a render
 with `ao render --artifact` or `artifact: true` in `html_render`: run
 `ao artifact add` on the path it returns.

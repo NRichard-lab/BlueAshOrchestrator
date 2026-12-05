@@ -65,7 +65,7 @@ func TestArtifactAddValidation(t *testing.T) {
 
 func TestArtifactAddSummaryWithNothingElse(t *testing.T) {
 	got := artifactAddSummary(artifactRegisterResponse{Registered: []string{"a.md", "b.md"}})
-	if got != "Registered a.md, b.md.\n" {
+	if got != "Registered a.md, b.md.\nRegistered files are also kept as a memory in the user's Memories folder, when they have one.\n" {
 		t.Fatalf("summary = %q", got)
 	}
 	got = artifactAddSummary(artifactRegisterResponse{Registered: []string{"a.md"}, OtherFiles: 1})

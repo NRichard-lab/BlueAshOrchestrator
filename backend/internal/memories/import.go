@@ -680,3 +680,90 @@ func copyFile(src, dst string) error {
 	}
 	return err
 }
+
+// ImportSession copies one session's artifacts into the store: the same
+// verified, idempotent copy as ImportArtifacts, for a session that is still
+// live. It writes no report file. A session with no artifact folder is a no-op.
+func (s *Store) ImportSession(ctx context.Context, dataDir, sessionID string, catalog *LegacyCatalog) (ImportReport, error) {
+	report := ImportReport{SourceDir: filepath.Clean(dataDir), StartedAt: s.now(), UnattributedVersions: []string{}, Recovered: []string{}, Failures: []ImportFailure{}}
+	report.SourceID = LegacySourceID(report.SourceDir)
+	if err := s.writable(); err != nil {
+		return report, err
+	}
+	if catalog == nil {
+		catalog = &LegacyCatalog{Sessions: map[string]LegacySession{}}
+	}
+	dir := filepath.Join(report.SourceDir, legacyArtifactsDir, sessionID)
+	if recorded := catalog.Sessions[sessionID].ArtifactDir; recorded != "" {
+		dir = recorded
+	}
+	files, err := legacyFiles(ctx, dir)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && len(files) == 0) {
+		return report, nil
+	}
+	if err != nil {
+		return report, err
+	}
+	report.Sessions = 1
+	if err := s.importSession(ctx, &report, catalog, sessionID, dir); err != nil {
+		return report, err
+	}
+	report.FinishedAt = s.now()
+	return report, nil
+}
+
+// ReadLegacySessionCatalog reads one session's artifact rows from the app
+// database the running daemon already has open. It opens a second, read-only
+// connection: nothing is written, and no sidecar file is created that the
+// daemon's own connection has not created already.
+func ReadLegacySessionCatalog(ctx context.Context, dataDir, sessionID string) (*LegacyCatalog, error) {
+	file := url.URL{Path: filepath.Join(dataDir, "ao.db")}
+	db, err := sql.Open("sqlite", "file:"+file.EscapedPath()+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	catalog := &LegacyCatalog{Sessions: map[string]LegacySession{}}
+	var sess LegacySession
+	err = db.QueryRowContext(ctx, `SELECT id, COALESCE(project_id, ''), harness, display_name, prompt, artifact_dir FROM sessions WHERE id = ?`, sessionID).
+		Scan(&sess.ID, &sess.ProjectID, &sess.Harness, &sess.DisplayName, &sess.Prompt, &sess.ArtifactDir)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("read session %s: %w", sessionID, err)
+	}
+	if err == nil {
+		catalog.Sessions[sess.ID] = sess
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id, session_id, path, registered_at IS NOT NULL, previous_paths, created_at FROM session_artifacts WHERE session_id = ?`, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("read artifacts of %s: %w", sessionID, err)
+	}
+	for rows.Next() {
+		var a LegacyArtifact
+		var previous, created string
+		if err := rows.Scan(&a.ID, &a.SessionID, &a.Path, &a.Registered, &previous, &created); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(previous), &a.PreviousPaths)
+		a.CreatedAt = parseStamp(created)
+		catalog.Artifacts = append(catalog.Artifacts, a)
+	}
+	rows.Close()
+	rows, err = db.QueryContext(ctx, `SELECT session_id, path, version, sha256, size, content_type, mtime, created_at, source, harness, restored_from
+		FROM session_artifact_versions WHERE session_id = ? ORDER BY path, version`, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("read artifact versions of %s: %w", sessionID, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v LegacyVersion
+		var mtime int64
+		var created string
+		if err := rows.Scan(&v.SessionID, &v.Path, &v.Version, &v.SHA256, &v.Size, &v.ContentType, &mtime, &created, &v.Source, &v.Harness, &v.RestoredFrom); err != nil {
+			return nil, err
+		}
+		v.ModTime, v.CreatedAt = time.Unix(0, mtime).UTC(), parseStamp(created)
+		catalog.Versions = append(catalog.Versions, v)
+	}
+	return catalog, rows.Err()
+}

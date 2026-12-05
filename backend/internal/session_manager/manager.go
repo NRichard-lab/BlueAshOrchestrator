@@ -6695,7 +6695,10 @@ func (m *Manager) artifactPrompt(id domain.SessionID, chat bool) string {
 		"Create a deliverable only when the user asks for a durable output or the task needs a reviewable one; summaries, final answers, and validation results stay in chat or Orchestrator report notes. " +
 		"Prefer one consolidated deliverable, and revise it in place instead of adding copies. " +
 		"Saving a file here or attaching it to an Orchestrator report does not authorize external publishing. " +
-		"Only the user publishes an artifact, with Share in the Orchestrator desktop; after that, `ao session get " + string(id) + "` lists each artifact with its public link."
+		"Only the user publishes an artifact, with Share in the Orchestrator desktop; after that, `ao session get " + string(id) + "` lists each artifact with its public link.\n\n" +
+		"A deliverable you register is also kept as a memory in the user's Memories folder, when they have chosen one, so it outlives this session. " +
+		"To keep anything else for later sessions, run `ao memory add <path> --title <title> --note <why it matters>`; `ao memory search <words>` finds what earlier sessions kept. " +
+		"If a memory command fails with MEMORIES_UNAVAILABLE, report the reason it gives instead of writing the file somewhere else."
 }
 
 // artifactOutputPrompt is added for a session spawned with the artifact output

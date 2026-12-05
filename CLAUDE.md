@@ -20,6 +20,12 @@ under `~/.ao` and holding no AO state.
 `frontend/src/main.ts` pins Electron's `userData` to
 `~/.ao/electron`; do not remove that override. See the hard rule in `AGENTS.md`.
 
+The user's Memories store is a deliberate exception: it must outlive the app, so
+it lives in a folder the user chooses (default `%LOCALAPPDATA%<product>Memories`),
+outside the install folder and the app data directory. Nothing creates it
+implicitly and nothing but the user deletes it. See `AGENTS.md` and
+`backend/internal/memories`.
+
 ## Design system
 
 Always read [`DESIGN.md`](DESIGN.md) before making any visual or UI decision.
