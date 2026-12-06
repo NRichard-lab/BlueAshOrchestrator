@@ -1,4 +1,6 @@
+import { prBlockReason, prRepositoryFromUrl, prRepositoryShortName, type PRBlockReason } from "./pr-display";
 import {
+	openPRs,
 	sessionIsActive,
 	sessionNeedsAttention,
 	toKanbanColumn,
@@ -109,5 +111,105 @@ export function dashboardOverview(
 		attentionCount: active.filter((worker) => worker.needsAttention).length,
 		completedCount,
 		projectCount: new Set(active.map((worker) => worker.projectId)).size,
+	};
+}
+
+/** One pull request still in flight, with the worker that owns it. */
+export interface DashboardPullRequest {
+	/** Stable across refreshes: the PR's own address. */
+	key: string;
+	number: number;
+	/** The repository's short name, when the address names one. */
+	repository?: string;
+	sessionId: string;
+	projectId: string;
+	projectName: string;
+	hostId?: string;
+	title: string;
+	/** The first thing stopping a merge; undefined when nothing known is. */
+	blocker?: PRBlockReason;
+	updatedAt: string;
+}
+
+export interface DashboardReviews {
+	/** Open and draft pull requests, the ones that need a person first. */
+	pullRequests: DashboardPullRequest[];
+	openCount: number;
+	/** A reviewer asked for changes, or left threads to answer. */
+	changesCount: number;
+	/** Waiting on a review nobody has given yet. */
+	awaitingCount: number;
+	/** Failing checks or a merge conflict. */
+	failingCount: number;
+	/** Nothing known is stopping the merge. */
+	readyCount: number;
+}
+
+// What a person has to act on sorts first; a PR that is only waiting on CI last.
+const blockerRank: Record<PRBlockReason | "ready", number> = {
+	changes: 0,
+	threads: 1,
+	conflict: 2,
+	checks: 3,
+	cancelled: 4,
+	ready: 5,
+	review: 6,
+	draft: 7,
+	checking: 8,
+};
+
+/**
+ * Every live worker's open pull requests, across all projects, with the review
+ * state the daemon already derived for each. Reads the same facts the board
+ * cards do, so the two never disagree about a PR.
+ */
+export function dashboardReviews(
+	workspaces: readonly WorkspaceSummary[],
+	projectName: (workspace: WorkspaceSummary) => string,
+	untitled: string,
+): DashboardReviews {
+	const pullRequests: DashboardPullRequest[] = [];
+	for (const workspace of workspaces) {
+		for (const session of workerSessions(workspace.sessions ?? [])) {
+			if (!sessionIsActive(session)) continue;
+			for (const pr of openPRs(session)) {
+				const repository = prRepositoryFromUrl(pr.url);
+				pullRequests.push({
+					key: pr.url || `${workspace.id}:${session.id}:${pr.number}`,
+					number: pr.number,
+					repository: repository ? prRepositoryShortName(repository) : undefined,
+					sessionId: session.id,
+					projectId: workspace.id,
+					projectName: projectName(workspace),
+					hostId: workspace.hostId,
+					title: workerTitle(session, untitled),
+					blocker: prBlockReason({
+						state: pr.state,
+						ci: pr.ci,
+						mergeability: pr.mergeability,
+						review: pr.review,
+						threads: pr.reviewComments,
+						cancelled: pr.ci === "unknown" && (pr.failingChecks ?? []).some((check) => check.status === "cancelled"),
+					}),
+					updatedAt: pr.updatedAt,
+				});
+			}
+		}
+	}
+
+	pullRequests.sort(
+		(a, b) => blockerRank[a.blocker ?? "ready"] - blockerRank[b.blocker ?? "ready"] || b.updatedAt.localeCompare(a.updatedAt),
+	);
+
+	const count = (...reasons: Array<PRBlockReason | undefined>) =>
+		pullRequests.filter((pr) => reasons.includes(pr.blocker)).length;
+
+	return {
+		pullRequests,
+		openCount: pullRequests.length,
+		changesCount: count("changes", "threads"),
+		awaitingCount: count("review"),
+		failingCount: count("checks", "conflict", "cancelled"),
+		readyCount: count(undefined),
 	};
 }

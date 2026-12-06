@@ -1,0 +1,292 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { newChatDraftScope, readChatSessionDraft } from "../../lib/chat-drafts";
+import { DASHBOARD_ASK_HEADER } from "../../lib/dashboard-ask";
+import { useUiStore } from "../../stores/ui-store";
+import { DashboardView } from "./DashboardView";
+
+const mocks = vi.hoisted(() => ({
+	navigate: vi.fn(),
+	workspaces: undefined as unknown,
+	workspacesError: null as Error | null,
+	automations: undefined as unknown,
+	automationsError: null as Error | null,
+	status: vi.fn(),
+	list: vi.fn(),
+	search: vi.fn(),
+	openExternal: vi.fn(),
+}));
+
+vi.mock("../NotificationCenter", () => ({ NotificationCenter: () => null }));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
+vi.mock("../../hooks/useWorkspaceQuery", () => ({
+	useWorkspaceQuery: () => ({ data: mocks.workspaces, error: mocks.workspacesError }),
+}));
+vi.mock("../../hooks/useAutomations", () => ({
+	useAutomations: () => ({ data: mocks.automations, error: mocks.automationsError, isLoading: false }),
+}));
+// The schedule wording has its own tests beside the Automations page.
+vi.mock("../AutomationsView", () => ({ useScheduleLabel: () => (rrule: string) => `schedule ${rrule}` }));
+vi.mock("../../lib/memories-api", () => ({
+	memoriesApi: {
+		status: mocks.status,
+		list: mocks.list,
+		search: mocks.search,
+		contentUrl: (id: string) => `memory://${id}`,
+	},
+}));
+vi.mock("../../lib/bridge", () => ({ aoBridge: { app: { openExternal: mocks.openExternal } } }));
+
+const pr = (number: number, overrides: Record<string, unknown> = {}) => ({
+	url: `https://github.com/acme/app/pull/${number}`,
+	number,
+	state: "open",
+	ci: "passing",
+	review: "approved",
+	mergeability: "mergeable",
+	reviewComments: false,
+	updatedAt: "2026-11-20T10:00:00Z",
+	...overrides,
+});
+
+const session = (id: string, overrides: Record<string, unknown> = {}) => ({
+	id,
+	status: "working",
+	kanbanColumn: "building",
+	updatedAt: "2026-11-20T10:00:00Z",
+	prs: [],
+	...overrides,
+});
+
+const liveWorkspaces = [
+	{
+		id: "web",
+		name: "Web app",
+		sessions: [
+			session("a", { title: "Add search", displayStatus: "Writing code" }),
+			session("b", { title: "Fix login", kanbanColumn: "needs_review", status: "needs_input", prs: [pr(12, { review: "changes_requested" })] }),
+		],
+	},
+	{ id: "api", name: "API", sessions: [session("c", { title: "Cache layer", kanbanColumn: "ready", prs: [pr(13)] })] },
+];
+
+const liveAutomations = [
+	{ id: "one", displayName: "Morning digest", enabled: true, rrule: "FREQ=DAILY", nextRunAt: "2026-12-07T15:00:00Z", latestRun: { status: "completed" } },
+	{ id: "two", displayName: "Weekly notes", enabled: false, rrule: "FREQ=WEEKLY", nextRunAt: "2026-12-08T15:00:00Z" },
+	{ id: "three", displayName: "Nightly triage", enabled: true, rrule: "FREQ=DAILY", nextRunAt: "2026-12-07T09:00:00Z", latestRun: { status: "failed" } },
+];
+
+const readyStore = { state: "ready", homePath: "", reason: "", engine: { state: "not_installed" } };
+
+function renderDashboard() {
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	return render(
+		<QueryClientProvider client={client}>
+			<DashboardView />
+		</QueryClientProvider>,
+	);
+}
+
+const draftText = () => readChatSessionDraft(newChatDraftScope()).composer.text;
+
+beforeEach(() => {
+	window.localStorage.clear();
+	useUiStore.setState({ newChatDraftRevision: 0 });
+	mocks.navigate.mockReset();
+	mocks.openExternal.mockReset();
+	mocks.workspaces = liveWorkspaces;
+	mocks.workspacesError = null;
+	mocks.automations = liveAutomations;
+	mocks.automationsError = null;
+	mocks.status.mockReset().mockResolvedValue(readyStore);
+	mocks.list.mockReset().mockResolvedValue([]);
+	mocks.search.mockReset();
+});
+
+describe("DashboardView", () => {
+	it("briefs the day from live workers, pull requests and automations", () => {
+		renderDashboard();
+
+		expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
+		expect(screen.getByText("3 active workers, 1 needs you, 2 open pull requests, and 2 automations enabled.")).toBeInTheDocument();
+
+		const workers = screen.getByRole("region", { name: "Workers" });
+		expect(within(workers).getByText("Add search")).toBeInTheDocument();
+		// The worker that needs a person leads the list.
+		expect(within(workers).getAllByRole("listitem")[0]).toHaveTextContent("Fix login");
+
+		const reviews = screen.getByRole("region", { name: "Pull request reviews" });
+		const rows = within(reviews).getAllByRole("listitem");
+		expect(rows[0]).toHaveTextContent("#12");
+		expect(rows[0]).toHaveTextContent("Changes requested");
+		expect(rows[1]).toHaveTextContent("Ready to merge");
+
+		const automations = screen.getByRole("region", { name: "Automations" });
+		const scheduled = within(automations).getAllByRole("listitem");
+		// Enabled ones by next run; the paused one last.
+		expect(scheduled.map((row) => row.textContent)).toEqual([
+			expect.stringContaining("Nightly triage"),
+			expect.stringContaining("Morning digest"),
+			expect.stringContaining("Weekly notes"),
+		]);
+		expect(scheduled[0]).toHaveTextContent("Failed");
+		expect(scheduled[2]).toHaveTextContent("Paused");
+	});
+
+	it("says so when nothing is running", () => {
+		mocks.workspaces = [];
+		mocks.automations = [];
+		renderDashboard();
+
+		expect(screen.getByText("Nothing is running right now.")).toBeInTheDocument();
+		expect(screen.getByText("No open pull requests.")).toBeInTheDocument();
+		expect(screen.getByText("No automations yet")).toBeInTheDocument();
+	});
+
+	it("opens a worker and a pull request's worker through the session routes", async () => {
+		const user = userEvent.setup();
+		renderDashboard();
+
+		await user.click(within(screen.getByRole("region", { name: "Workers" })).getByRole("button", { name: /Add search/ }));
+		expect(mocks.navigate).toHaveBeenLastCalledWith({
+			to: "/projects/$projectId/sessions/$sessionId",
+			params: { projectId: "web", sessionId: "a" },
+		});
+
+		await user.click(within(screen.getByRole("region", { name: "Pull request reviews" })).getByRole("button", { name: /#13/ }));
+		expect(mocks.navigate).toHaveBeenLastCalledWith({
+			to: "/projects/$projectId/sessions/$sessionId",
+			params: { projectId: "api", sessionId: "c" },
+		});
+	});
+
+	it("asks about today through the new chat, sharing counts and no names", async () => {
+		const user = userEvent.setup();
+		renderDashboard();
+
+		// The brief's button and the assistant card share one name; the brief's comes first.
+		await user.click(screen.getAllByRole("button", { name: "Ask about today" })[0]);
+
+		const draft = draftText();
+		expect(draft.startsWith(DASHBOARD_ASK_HEADER)).toBe(true);
+		expect(draft).toContain("- Active workers: 3 across 2 projects");
+		expect(draft).toContain("- Open pull requests: 2 (changes requested 1,");
+		expect(draft).toContain("- Automations: 2 enabled, 1 paused, 1 with a failed last run");
+		expect(draft.endsWith("What should I know about today?")).toBe(true);
+		// Titles, project names, pull request addresses and automation names stay on the page.
+		for (const secret of ["Add search", "Fix login", "Cache layer", "Web app", "API", "github.com", "Morning digest"]) {
+			expect(draft).not.toContain(secret);
+		}
+		// The existing new chat takes it from there: nothing is sent from here.
+		expect(mocks.navigate).toHaveBeenCalledWith({ to: "/new", search: {} });
+		expect(useUiStore.getState().newChatDraftRevision).toBe(1);
+	});
+
+	it("takes a suggested or typed question the same way", async () => {
+		const user = userEvent.setup();
+		renderDashboard();
+
+		await user.click(screen.getByRole("button", { name: "Plan my day" }));
+		expect(draftText().endsWith("Plan my day")).toBe(true);
+
+		const send = screen.getByRole("button", { name: "Open in new chat" });
+		expect(send).toBeDisabled();
+		await user.type(screen.getByRole("textbox", { name: "Ask about your dashboard" }), "Which worker is stuck?");
+		await user.click(send);
+		expect(draftText().endsWith("Which worker is stuck?")).toBe(true);
+		expect(mocks.navigate).toHaveBeenCalledTimes(2);
+	});
+
+	it("reports the workspace list it could not read instead of showing zeroes", () => {
+		mocks.workspaces = undefined;
+		mocks.workspacesError = new Error("offline");
+		mocks.automations = undefined;
+		mocks.automationsError = new Error("offline");
+		renderDashboard();
+
+		expect(screen.getByText("Workers could not be loaded.")).toHaveAttribute("role", "alert");
+		expect(screen.getByText("Pull requests could not be loaded.")).toBeInTheDocument();
+		expect(screen.getByText("Automations could not be loaded.")).toBeInTheDocument();
+	});
+
+	describe("Memories", () => {
+		it("searches by words when meaning search is not set up, and opens a result", async () => {
+			const user = userEvent.setup();
+			mocks.search.mockResolvedValue({
+				keyword: [{ memoryId: "m1", attachmentId: "f1", title: "Release notes", relPath: "notes.md", snippet: "ship the cache" }],
+				semantic: [],
+				semanticAvailable: false,
+			});
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+
+			await user.type(await within(memories).findByRole("searchbox", { name: "Search memories" }), "cache");
+			await user.click(within(memories).getByRole("button", { name: "Search" }));
+
+			expect(mocks.search).toHaveBeenCalledWith("cache");
+			expect(await within(memories).findByText("Matches by words.")).toBeInTheDocument();
+			await user.click(within(memories).getByRole("button", { name: /Release notes/ }));
+			expect(mocks.openExternal).toHaveBeenCalledWith("memory://f1");
+		});
+
+		it("puts meaning matches first when that search is running, without repeating a file", async () => {
+			const user = userEvent.setup();
+			mocks.search.mockResolvedValue({
+				keyword: [
+					{ memoryId: "m1", attachmentId: "f1", title: "Release notes", relPath: "notes.md", snippet: "" },
+					{ memoryId: "m2", attachmentId: "f2", title: "Cache design", relPath: "design.md", snippet: "" },
+				],
+				semantic: [{ memoryId: "m2", attachmentId: "f2", title: "Cache design", relPath: "design.md", snippet: "" }],
+				semanticAvailable: true,
+			});
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+
+			await user.type(await within(memories).findByRole("searchbox"), "cache");
+			await user.click(within(memories).getByRole("button", { name: "Search" }));
+
+			expect(await within(memories).findByText("Matches by words and by meaning.")).toBeInTheDocument();
+			expect(within(memories).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+				expect.stringContaining("Cache design"),
+				expect.stringContaining("Release notes"),
+			]);
+		});
+
+		it("lists the newest memories before a search", async () => {
+			mocks.list.mockResolvedValue([
+				{ id: "old", title: "Older plan", updatedAt: "2026-11-01T10:00:00Z", attachments: [] },
+				{ id: "new", title: "Newer plan", updatedAt: "2026-12-01T10:00:00Z", attachments: [{ id: "f9" }] },
+			]);
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+
+			await waitFor(() => expect(within(memories).getAllByRole("listitem")).toHaveLength(2));
+			expect(within(memories).getAllByRole("listitem")[0]).toHaveTextContent("Newer plan");
+			// A memory with no file has nothing to open.
+			expect(within(memories).queryByRole("button", { name: /Older plan/ })).not.toBeInTheDocument();
+		});
+
+		it("offers no search, and creates nothing, when no folder has been chosen", async () => {
+			const user = userEvent.setup();
+			mocks.status.mockResolvedValue({ ...readyStore, state: "unconfigured" });
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+
+			expect(await within(memories).findByText(/Choose a Memories folder in Settings/)).toBeInTheDocument();
+			expect(within(memories).queryByRole("searchbox")).not.toBeInTheDocument();
+			expect(mocks.list).not.toHaveBeenCalled();
+
+			await user.click(within(memories).getByRole("button", { name: "Manage" }));
+			expect(useUiStore.getState().settingsModal).toMatchObject({ section: "memories" });
+		});
+
+		it("says why a folder that cannot be reached is unavailable", async () => {
+			mocks.status.mockResolvedValue({ ...readyStore, state: "missing", reason: "The Memories folder is not where it was." });
+			renderDashboard();
+
+			expect(await screen.findByText("The Memories folder is not where it was.")).toBeInTheDocument();
+		});
+	});
+});

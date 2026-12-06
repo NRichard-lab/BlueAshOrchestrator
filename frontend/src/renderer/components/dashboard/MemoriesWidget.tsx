@@ -1,0 +1,134 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMemo, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { ArrowRight, BookOpen } from "@/components/app-icons";
+import { aoBridge } from "../../lib/bridge";
+import { memoriesApi, type MemoryHit, type MemorySearchResult } from "../../lib/memories-api";
+import { useUiStore } from "../../stores/ui-store";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { DashboardWidget, WidgetList, WidgetNote, WidgetRow } from "./DashboardWidget";
+
+const RECENT_ROWS = 4;
+const RESULT_ROWS = 6;
+
+/**
+ * Meaning matches first, then word matches not already among them. Word
+ * search always answers; meaning search (the optional local engine) only adds
+ * to it when it is set up and running.
+ */
+export function mergeMemoryHits(results: MemorySearchResult): MemoryHit[] {
+	const semantic = results.semantic ?? [];
+	const seen = new Set(semantic.map((hit) => hit.attachmentId));
+	return [...semantic, ...(results.keyword ?? []).filter((hit) => !seen.has(hit.attachmentId))];
+}
+
+/**
+ * The user's Memories store, read only: search it and open what is found.
+ * Choosing, creating or repairing the folder stays in Settings, so nothing
+ * here can make or move a store.
+ */
+export function MemoriesWidget() {
+	const { t, i18n } = useTranslation();
+	const openGlobalSettings = useUiStore((state) => state.openGlobalSettings);
+	const [query, setQuery] = useState("");
+	const status = useQuery({ queryKey: ["dashboard", "memories", "status"], queryFn: memoriesApi.status, staleTime: 30_000 });
+	const ready = status.data?.state === "ready";
+	const recent = useQuery({
+		queryKey: ["dashboard", "memories", "recent"],
+		queryFn: () => memoriesApi.list(),
+		enabled: ready,
+		staleTime: 30_000,
+	});
+	const search = useMutation({ mutationFn: (words: string) => memoriesApi.search(words) });
+	const updated = useMemo(() => new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: "medium" }), [i18n.resolvedLanguage]);
+
+	const submit = (event: FormEvent) => {
+		event.preventDefault();
+		const words = query.trim();
+		if (!words) {
+			search.reset();
+			return;
+		}
+		search.mutate(words);
+	};
+	const open = (attachmentId: string) => void aoBridge.app.openExternal(memoriesApi.contentUrl(attachmentId));
+
+	const hits = search.data ? mergeMemoryHits(search.data) : undefined;
+	const newest = useMemo(
+		() => [...(recent.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT_ROWS),
+		[recent.data],
+	);
+
+	return (
+		<DashboardWidget
+			icon={<BookOpen />}
+			title={t("artifacts.title")}
+			action={
+				<Button variant="quiet" size="sm" onClick={() => openGlobalSettings("memories")}>
+					{t("dashboard.manage")}
+					<ArrowRight aria-hidden="true" />
+				</Button>
+			}
+		>
+			{status.isError ? (
+				<WidgetNote role="alert">{t("dashboard.memories.unavailable")}</WidgetNote>
+			) : !status.data ? (
+				<WidgetNote role="status">{t("settings.memories.loading")}</WidgetNote>
+			) : !ready ? (
+				// Unconfigured, missing, locked or damaged: say which, and send the person to where it is fixed.
+				<WidgetNote>{status.data.state === "unconfigured" ? t("dashboard.memories.setup") : status.data.reason || t("dashboard.memories.unavailable")}</WidgetNote>
+			) : (
+				<>
+					<form className="flex items-center gap-2" role="search" onSubmit={submit}>
+						<Input
+							type="search"
+							aria-label={t("settings.memories.searchLabel")}
+							placeholder={t("settings.memories.searchPlaceholder")}
+							value={query}
+							onChange={(event) => setQuery(event.target.value)}
+						/>
+						<Button type="submit" variant="secondary" disabled={search.isPending}>
+							{t("settings.memories.search")}
+						</Button>
+					</form>
+					{search.isError ? (
+						<WidgetNote role="alert">{search.error instanceof Error ? search.error.message : t("dashboard.memories.unavailable")}</WidgetNote>
+					) : hits && search.data ? (
+						<>
+							{hits.length === 0 ? (
+								<WidgetNote role="status">{t("settings.memories.noResults")}</WidgetNote>
+							) : (
+								<WidgetList label={t("settings.memories.resultsLabel")}>
+									{hits.slice(0, RESULT_ROWS).map((hit) => (
+										<WidgetRow key={hit.attachmentId} onOpen={() => open(hit.attachmentId)}>
+											<span className="flex min-w-0 flex-1 flex-col">
+												<span className="truncate text-control text-foreground">{hit.title}</span>
+												<span className="truncate text-xs text-muted-foreground">{hit.snippet || hit.relPath}</span>
+											</span>
+										</WidgetRow>
+									))}
+								</WidgetList>
+							)}
+							<WidgetNote>{search.data.semanticAvailable ? t("dashboard.memories.meaning") : t("dashboard.memories.wordsOnly")}</WidgetNote>
+						</>
+					) : newest.length === 0 ? (
+						<WidgetNote>{recent.isError ? t("dashboard.memories.unavailable") : t("settings.memories.empty")}</WidgetNote>
+					) : (
+						<WidgetList label={t("dashboard.memories.recent")}>
+							{newest.map((memory) => {
+								const first = memory.attachments[0];
+								return (
+									<WidgetRow key={memory.id} onOpen={first ? () => open(first.id) : undefined}>
+										<span className="min-w-0 flex-1 truncate text-control text-foreground">{memory.title}</span>
+										<span className="shrink-0 text-xs tabular-nums text-muted-foreground">{updated.format(new Date(memory.updatedAt))}</span>
+									</WidgetRow>
+								);
+							})}
+						</WidgetList>
+					)}
+				</>
+			)}
+		</DashboardWidget>
+	);
+}
