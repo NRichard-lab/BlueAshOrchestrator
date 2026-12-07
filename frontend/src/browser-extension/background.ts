@@ -10,6 +10,7 @@ import { DEFAULT_SITE_POLICY, parsePolicy } from "./policy";
 import { BridgeError, errorFrame, HOST_NAME, HOST_PROTOCOL, isRecord, type ResultFrame } from "./protocol";
 import { SessionTabRegistry } from "./sessions";
 import { TrustedInput } from "./trusted-input";
+import { BRIDGE_NAME, PRODUCT_NAME } from "./product";
 
 const MAX_BACKOFF_MS = 60_000;
 const RECONNECT_ALARM = "ao-reconnect";
@@ -98,7 +99,7 @@ export class Bridge {
 			const reason = this.chrome.runtime.lastError?.message;
 			if (reason && !this.lastError) {
 				this.lastError = /not found|specified native messaging host/i.test(reason)
-					? { code: "HOST_NOT_INSTALLED", message: "Orchestrator is not set up for Chrome. Run `ao browser chrome setup`." }
+					? { code: "HOST_NOT_INSTALLED", message: `${PRODUCT_NAME} is not set up for Chrome. Run \`ao browser chrome setup\`.` }
 					: { code: "HOST_DISCONNECTED", message: reason };
 			}
 			this.port = undefined;
@@ -223,10 +224,10 @@ export class Bridge {
 		await this.chrome.action.setBadgeBackgroundColor({ color: busy ? "#f97316" : "#6b7280" }).catch(() => undefined);
 		const sessions = [...new Set([...this.inFlight.values()].map((entry) => entry.sessionId))];
 		const title = busy
-			? `Orchestrator agent working: ${sessions.join(", ")}`
+			? `${PRODUCT_NAME} agent working: ${sessions.join(", ")}`
 			: this.ready
-				? "Orchestrator Browser Bridge: connected"
-				: "Orchestrator Browser Bridge: not connected to Orchestrator";
+				? `${BRIDGE_NAME}: connected`
+				: `${BRIDGE_NAME}: not connected to ${PRODUCT_NAME}`;
 		await this.chrome.action.setTitle({ title }).catch(() => undefined);
 	}
 }

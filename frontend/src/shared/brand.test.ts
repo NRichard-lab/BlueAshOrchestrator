@@ -33,11 +33,14 @@ describe("product profiles", () => {
 
 	it("BlueAshAI visible names and installer/asset names follow the product name", () => {
 		const b = BLUEASHAI_BRAND;
+		// Identities an installed product is found by: concatenated, and unchanged.
 		expect(b.displayName).toBe("BlueAshAI");
 		expect(b.executableName).toBe("BlueAshAI");
-		expect(b.installerArtifactName).toBe("BlueAshAI Setup ${version}.${ext}");
 		expect(b.windowsAssetName).toBe("BlueAshAI-win32-x64.exe");
 		expect(b.windowsInstallDirName).toBe("BlueAshAI");
+		// Names a person reads carry the product name as it is written.
+		expect(b.visibleName).toBe("Blue Ash AI");
+		expect(b.installerArtifactName).toBe("Blue Ash AI Setup ${version}.${ext}");
 	});
 
 	it("a BlueAshAI default run file yields Windows pipes distinct from the installed Orchestrator's", () => {

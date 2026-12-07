@@ -17,6 +17,7 @@ import { groupTitle, type ActiveTab, type SessionTabRegistry, type SessionTabs }
 import type { RefInfo } from "./snapshot";
 import type { TrustedInput } from "./trusted-input";
 import { normalizeAgentURL, originOf } from "./urls";
+import { PRODUCT_NAME } from "./product";
 
 const ACT_VERBS = new Set(["click", "dblclick", "focus", "hover", "fill", "type", "check", "uncheck"]);
 const NAVIGATION_TIMEOUT_MS = 30_000;
@@ -278,7 +279,7 @@ export class Executor {
 			try {
 				await this.deps.chrome.scripting.executeScript({ target: { tabId: page.tabId, frameIds: [frameId] }, files: ["content.js"] });
 			} catch (error) {
-				throw new BridgeError("BROWSER_PAGE_RESTRICTED", `Orchestrator cannot work on this page: ${error instanceof Error ? error.message : String(error)}`);
+				throw new BridgeError("BROWSER_PAGE_RESTRICTED", `${PRODUCT_NAME} cannot work on this page: ${error instanceof Error ? error.message : String(error)}`);
 			}
 			response = await send();
 		}
@@ -460,7 +461,7 @@ export class Executor {
 			if (matches.length !== 1) {
 				throw new BridgeError(
 					"FRAME_NOT_FOUND",
-					matches.length === 0 ? "That frame has not loaded" : "Several frames load the same address; Orchestrator cannot tell them apart",
+					matches.length === 0 ? "That frame has not loaded" : `Several frames load the same address; ${PRODUCT_NAME} cannot tell them apart`,
 				);
 			}
 			const current = ctx.extras.frame && ctx.extras.frame.logicalTabId === page.logicalId ? ctx.extras.frame.chain : [];
@@ -854,7 +855,7 @@ export class Executor {
 			}
 			let png = base64ToBytes(await this.captureTab(ctx, page));
 			if (annotate && items.length > 0) png = await annotatePng(png, items, dpr);
-			if (png.length > MAX_SCREENSHOT_BYTES) throw new BridgeError("SCREENSHOT_UNAVAILABLE", "Browser screenshot exceeded Orchestrator's size limit");
+			if (png.length > MAX_SCREENSHOT_BYTES) throw new BridgeError("SCREENSHOT_UNAVAILABLE", `Browser screenshot exceeded ${PRODUCT_NAME}'s size limit`);
 			const { width, height } = pngSize(png);
 			return {
 				data: bytesToBase64(png),

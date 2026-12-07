@@ -1,6 +1,6 @@
 {
 	"expo": {
-		"name": "Orchestrator",
+		"name": "Blue Ash AI",
 		"slug": "ao-mobile",
 		"version": "2.4.0",
 		"runtimeVersion": {
@@ -46,8 +46,8 @@
 				]
 			},
 			"infoPlist": {
-				"NSLocalNetworkUsageDescription": "Orchestrator connects to the Orchestrator app running on your computer over your local network.",
-				"NSPhotoLibraryUsageDescription": "Orchestrator uses your photo library so you can attach images to an agent conversation.",
+				"NSLocalNetworkUsageDescription": "Blue Ash AI connects to the Blue Ash AI app running on your computer over your local network.",
+				"NSPhotoLibraryUsageDescription": "Blue Ash AI uses your photo library so you can attach images to an agent conversation.",
 				"NSAppTransportSecurity": {
 					"NSAllowsLocalNetworking": true
 				},
@@ -97,22 +97,22 @@
 			[
 				"expo-camera",
 				{
-					"cameraPermission": "Allow Orchestrator to scan the pairing QR code.",
+					"cameraPermission": "Allow Blue Ash AI to scan the pairing QR code.",
 					"recordAudioAndroid": false
 				}
 			],
 			[
 				"expo-image-picker",
 				{
-					"photosPermission": "Allow Orchestrator to attach images to agent conversations."
+					"photosPermission": "Allow Blue Ash AI to attach images to agent conversations."
 				}
 			],
 			"expo-document-picker",
 			[
 				"expo-speech-recognition",
 				{
-					"microphonePermission": "Allow Orchestrator to use the microphone so you can dictate prompts to an agent.",
-					"speechRecognitionPermission": "Allow Orchestrator to transcribe your speech into prompts for an agent."
+					"microphonePermission": "Allow Blue Ash AI to use the microphone so you can dictate prompts to an agent.",
+					"speechRecognitionPermission": "Allow Blue Ash AI to transcribe your speech into prompts for an agent."
 				}
 			],
 			[

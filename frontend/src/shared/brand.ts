@@ -21,11 +21,18 @@ import brands from "./brands.json";
 
 export type Brand = {
 	id: "legacy" | "blueashai";
-	/** Visible product name (window title, About, installer, shortcuts, Apps & Features). */
+	/**
+	 * The installed identity's name, not a label. electron-builder derives the install folder, the
+	 * uninstaller's own filename and the product filename from it, so changing it moves an installed
+	 * product; it stays concatenated and is never shown to a person. What people read is
+	 * {@link visibleName}.
+	 */
 	displayName: string;
 	/**
-	 * Product name as written in UI text (see brand-text.ts). Separate from displayName, which is also the
-	 * exe ProductName and the NSIS product name: changing that one changes the installed identity.
+	 * The product's name as a person reads it: UI text (see brand-text.ts), the executable's
+	 * ProductName and FileDescription, the Start menu and desktop shortcuts, the Apps & Features
+	 * entry, and the installer's own filename. None of it identifies an install, so it is safe to
+	 * change.
 	 */
 	visibleName: string;
 	/** Packaged binary name without .exe; NSIS closes running apps by this name. */

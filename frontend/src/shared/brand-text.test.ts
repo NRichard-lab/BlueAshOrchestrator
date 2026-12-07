@@ -44,12 +44,17 @@ describe("brandText", () => {
 		expect(blue("Orchestrator, then Orchestrator")).toBe("Blue Ash AI, then Blue Ash AI");
 	});
 
-	it("keeps upstream's own Cloud service and Browser Bridge extension by name", () => {
+	it("keeps upstream's own Cloud service by name", () => {
 		expect(blue("Sign in to Orchestrator Cloud to use teams.")).toBe("Sign in to Orchestrator Cloud to use teams.");
 		expect(blue("Lokale Orchestrator-Cloud-Anmeldung", "cloudLocalAuth.title", "de")).toBe("Lokale Orchestrator-Cloud-Anmeldung");
 		expect(blue("Orchestrator Cloud에 로그인", "shell.signInToAOCloud", "ko")).toBe("Orchestrator Cloud에 로그인");
+	});
+
+	// The bridge extension is this product's own: built and installed per brand
+	// (scripts/build-browser-extension.mjs), so Chrome lists it under this name.
+	it("names the Browser Bridge extension after this product", () => {
 		expect(blue("through the Orchestrator Browser Bridge extension so Chrome can reach Orchestrator")).toBe(
-			"through the Orchestrator Browser Bridge extension so Chrome can reach Blue Ash AI",
+			"through the Blue Ash AI Browser Bridge extension so Chrome can reach Blue Ash AI",
 		);
 	});
 

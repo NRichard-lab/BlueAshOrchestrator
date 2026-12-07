@@ -10,11 +10,13 @@ const pkg = JSON.parse(read("package.json"));
 
 describe("BlueAshAI package metadata", () => {
 	it("carries the product name, author, homepage and a fork-lineage preview version", () => {
+		// The install identity, which electron-builder turns into the install
+		// folder and the uninstaller's filename; not a label.
 		expect(pkg.productName).toBe("BlueAshAI");
-		expect(pkg.author).toBe("BlueAshAI");
+		expect(pkg.author).toBe("Blue Ash AI");
 		expect(pkg.homepage).toBe("https://github.com/NRichard-lab/BlueAshOrchestrator");
 		expect(pkg.version).toMatch(/^0\.15\.4-blueash\.\d+$/);
-		expect(read("index.html")).toContain("<title>BlueAshAI</title>");
+		expect(read("index.html")).toContain("<title>Blue Ash AI</title>");
 	});
 });
 
