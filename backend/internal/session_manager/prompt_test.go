@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 func TestBuildTaskPrompt_IssueContextStaysInTaskPrompt(t *testing.T) {
@@ -432,5 +434,63 @@ func TestBuildTaskPrompt_StackedTaskNamesItsBase(t *testing.T) {
 	// A promptless worker waits for its instructions; there is nothing to add to.
 	if got := buildTaskPrompt(taskPromptConfig{Role: sessionPromptRoleWorker, BaseBranch: "feat/parent"}); got != "" {
 		t.Fatalf("empty prompt = %q", got)
+	}
+}
+
+// A branded build must rename the product everywhere an agent reads it, and
+// must leave the orchestrator session role, and anything interpolated into the
+// prompt, exactly as given.
+func TestSystemPromptBrandsTheProductAndKeepsTheRole(t *testing.T) {
+	original := brand.VisibleName
+	brand.VisibleName = "Blue Ash AI"
+	t.Cleanup(func() { brand.VisibleName = original })
+
+	const projectID = "proj-Orchestrator"
+	const rules = "Keep Orchestrator rules verbatim."
+	for _, role := range []sessionPromptRole{sessionPromptRoleOrchestrator, sessionPromptRoleWorker} {
+		prompt := buildSystemPromptText(systemPromptConfig{
+			Role:                  role,
+			Project:               promptProject{ID: projectID, Repo: "acme/app"},
+			OrchestratorSessionID: "orc-1",
+			OrchestratorRules:     rules,
+		})
+		if !strings.Contains(prompt, "Blue Ash AI") {
+			t.Fatalf("%s prompt names no product", role)
+		}
+		// Values the caller supplied are passed through, never rewritten.
+		if !strings.Contains(prompt, projectID) {
+			t.Errorf("%s prompt lost the project id %q", role, projectID)
+		}
+		// Every remaining mention of the upstream name must be the role or an
+		// interpolated value; none may be the product.
+		for _, line := range strings.Split(prompt, "\n") {
+			if !strings.Contains(line, "Orchestrator") {
+				continue
+			}
+			for _, allowed := range []string{projectID, rules, "Orchestrator Agent", "Orchestrator Rules", "Orchestrators"} {
+				line = strings.ReplaceAll(line, allowed, "")
+			}
+			if strings.Contains(line, "Orchestrator") {
+				t.Errorf("%s prompt still names the product: %q", role, line)
+			}
+		}
+	}
+	// The role's own headings survive verbatim.
+	orchestrator := buildSystemPromptText(systemPromptConfig{Role: sessionPromptRoleOrchestrator, Project: promptProject{ID: projectID}, OrchestratorRules: rules})
+	for _, want := range []string{"## Orchestrator Agent Role", "Project-Specific Orchestrator Rules", rules} {
+		if !strings.Contains(orchestrator, want) {
+			t.Errorf("branded prompt lost %q", want)
+		}
+	}
+}
+
+// An unstamped build (plain go test, the legacy product) is unchanged.
+func TestSystemPromptIsUnbrandedWithoutAStampedName(t *testing.T) {
+	prompt := buildSystemPromptText(systemPromptConfig{Role: sessionPromptRoleWorker, Project: promptProject{ID: "p"}})
+	if strings.Contains(prompt, "Blue Ash AI") {
+		t.Error("unstamped prompt should keep upstream wording")
+	}
+	if !strings.Contains(prompt, "Orchestrator") {
+		t.Error("unstamped prompt should still name Orchestrator")
 	}
 }

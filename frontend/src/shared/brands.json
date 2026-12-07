@@ -27,7 +27,7 @@
 		"packagerName": "BlueAshAI",
 		"appId": "ai.blueash.desktop",
 		"appUserModelId": "ai.blueash.desktop",
-		"installerArtifactName": "BlueAshAI Setup ${version}.${ext}",
+		"installerArtifactName": "Blue Ash AI Setup ${version}.${ext}",
 		"windowsAssetName": "BlueAshAI-win32-x64.exe",
 		"windowsInstallDirName": "BlueAshAI",
 		"memoriesDirName": "BlueAshAI",

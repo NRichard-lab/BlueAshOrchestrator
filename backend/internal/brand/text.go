@@ -1,6 +1,9 @@
 package brand
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // upstreamName is the product name as written in this source tree.
 const upstreamName = "Orchestrator"
@@ -84,4 +87,54 @@ func startsWithAny(s string, prefixes []string) bool {
 		}
 	}
 	return false
+}
+
+// roleTerms are the phrases where "Orchestrator" names the session role rather
+// than the product. The role keeps its name in both products (an orchestrator
+// session is an orchestrator session whoever ships it), so AgentText leaves
+// these exactly as written while rewriting the product around them.
+//
+// Lowercase "orchestrator" needs no entry: Text only rewrites the capitalized
+// word. Add a phrase here only when the capitalized word is the role.
+var roleTerms = []string{
+	// "Orchestrator Agent Role", "Orchestrator Agent Coordination": the agent
+	// that holds the role, not the product that runs it.
+	"Orchestrator Agent",
+	// "Project-Specific Orchestrator Rules": rules for the role.
+	"Orchestrator Rules",
+	// The role in the plural: "Orchestrators must pass the target session".
+	"Orchestrators",
+}
+
+// AgentText is Text for prose addressed to an agent, which names both the
+// product and the orchestrator session role. The role's own phrases
+// (roleTerms) are preserved; every other mention of the product is rewritten.
+//
+// Prompts are written with upstream's wording, so a section can be wrapped
+// whole rather than split around the words that must not change:
+//
+//	return brand.AgentText(`## Orchestrator Agent Role
+//
+//	Use Orchestrator's native reviewer ...`)
+//
+// An unstamped build returns s unchanged, as Text does.
+func AgentText(s string) string {
+	if VisibleName == upstreamName || !strings.Contains(s, upstreamName) {
+		return s
+	}
+	// A sentinel no prompt can contain, so restoring cannot hit real text.
+	const mark = "\x00"
+	held := make([]string, 0, len(roleTerms))
+	for _, term := range roleTerms {
+		if !strings.Contains(s, term) {
+			continue
+		}
+		s = strings.ReplaceAll(s, term, mark+strconv.Itoa(len(held))+mark)
+		held = append(held, term)
+	}
+	s = Text(s)
+	for i, term := range held {
+		s = strings.ReplaceAll(s, mark+strconv.Itoa(i)+mark, term)
+	}
+	return s
 }

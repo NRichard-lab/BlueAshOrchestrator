@@ -215,9 +215,11 @@ const config: ForgeConfig = {
 		executableName: EXECUTABLE_NAME,
 		// Match the Windows installer without changing the executable name.
 		win32metadata: {
-			FileDescription: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
+			// Read by people (Explorer, Task Manager, the UAC prompt), so these
+			// carry the product's visible name; the install identity is separate.
+			FileDescription: TEST_IDENTITY?.productName ?? PRODUCT.visibleName,
 			InternalName: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
-			ProductName: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
+			ProductName: TEST_IDENTITY?.productName ?? PRODUCT.visibleName,
 		},
 		extendInfo: {
 			// macOS 26+ draws the Icon Composer icon from Resources/Assets.car;
@@ -413,8 +415,11 @@ const config: ForgeConfig = {
 		new MakerNSIS(
 			{
 				appId: TEST_IDENTITY?.appId ?? PRODUCT.appId,
-				// The name shown in the installer, the updater, the shortcuts, and
-				// Windows Apps. It matches the app's display name in main.ts.
+				// NOT a label: electron-builder derives the install folder, the
+				// uninstaller's own filename and the product filename from this, so
+				// it stays the install identity and an upgrade keeps its folder.
+				// What a person reads comes from shortcutName and
+				// uninstallDisplayName below.
 				productName: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
 				// Match the packaged binary name so the Start menu shortcut targets
 				// the real "agent-orchestrator.exe" (not "Agent Orchestrator.exe").
@@ -431,7 +436,13 @@ const config: ForgeConfig = {
 							// Production include + the test-only ao-instance.json pin (see makers/test-identity.ts).
 							include: writeTestInstallerInclude(TEST_IDENTITY),
 						}
-					: { artifactName: PRODUCT.installerArtifactName },
+					: {
+							artifactName: PRODUCT.installerArtifactName,
+							// The two names a person reads on Windows. Both default to the
+							// product filename above, which is an identity, not a name.
+							shortcutName: PRODUCT.visibleName,
+							uninstallDisplayName: PRODUCT.visibleName,
+						},
 				...(TEST_IDENTITY ? { compression: "store" as const } : {}),
 			},
 			["win32"],

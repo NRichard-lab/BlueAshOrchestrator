@@ -110,3 +110,44 @@ func ExampleText() {
 	fmt.Println(Text("the Orchestrator daemon is not running"))
 	// Output: the Orchestrator daemon is not running
 }
+
+func TestAgentTextKeepsTheSessionRoleAndRenamesTheProduct(t *testing.T) {
+	original := VisibleName
+	VisibleName = "Blue Ash AI"
+	t.Cleanup(func() { VisibleName = original })
+
+	cases := []struct{ in, want string }{
+		// The role's own phrases stay as written, in both the heading and the plural.
+		{"## Orchestrator Agent Role", "## Orchestrator Agent Role"},
+		{"## Orchestrator Agent Coordination", "## Orchestrator Agent Coordination"},
+		{"Orchestrators must pass the target session", "Orchestrators must pass the target session"},
+		{"## Project-Specific Orchestrator Rules", "## Project-Specific Orchestrator Rules"},
+		// The product is rewritten around them.
+		{"Use Orchestrator's native reviewer", "Use Blue Ash AI's native reviewer"},
+		{"a standalone Agent Orchestrator worker", "a standalone Blue Ash AI worker"},
+		{"an Orchestrator-managed workspace", "a Blue Ash AI-managed workspace"},
+		{"Orchestrator.inc keeps it", "Blue Ash AI keeps it"},
+		// Both in one line: only the product moves.
+		{
+			"Orchestrators use Orchestrator's reviewer under ## Orchestrator Agent Role",
+			"Orchestrators use Blue Ash AI's reviewer under ## Orchestrator Agent Role",
+		},
+		// Left alone: the lowercase role, upstream's own services, identifiers.
+		{"letting the orchestrator know", "letting the orchestrator know"},
+		{"the Orchestrator Browser Bridge", "the Orchestrator Browser Bridge"},
+		{"Orchestrator Cloud", "Orchestrator Cloud"},
+		{"KindOrchestrator", "KindOrchestrator"},
+	}
+	for _, c := range cases {
+		if got := AgentText(c.in); got != c.want {
+			t.Errorf("AgentText(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestAgentTextIsUnchangedInAnUnstampedBuild(t *testing.T) {
+	const s = "Orchestrators use Orchestrator's reviewer"
+	if got := AgentText(s); got != s {
+		t.Errorf("AgentText(%q) = %q, want it unchanged", s, got)
+	}
+}

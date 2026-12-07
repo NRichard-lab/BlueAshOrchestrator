@@ -27,8 +27,19 @@ export interface DashboardAskSnapshot {
 }
 
 // Sent as an agent instruction, so it stays in English in every locale, as the
-// Report a problem prompt does.
-export const DASHBOARD_ASK_HEADER = "Snapshot of my dashboard today (counts only):";
+// Report a problem prompt does. A person reads it too: it sits above their
+// question in the new chat's composer.
+export const DASHBOARD_ASK_HEADER = "Snapshot of Blue Assistant today (counts only):";
+
+/**
+ * Headers earlier versions wrote, newest first. A draft still holding one is
+ * recognized, so renaming the header never costs someone the text they typed
+ * under it.
+ */
+const PREVIOUS_ASK_HEADERS = ["Snapshot of my dashboard today (counts only):"] as const;
+
+/** Every header a draft may have been written with, this version's first. */
+const ASK_HEADERS = [DASHBOARD_ASK_HEADER, ...PREVIOUS_ASK_HEADERS];
 
 /** Closes the snapshot block, and marks where a previous ask's question begins. */
 export const DASHBOARD_ASK_INSTRUCTION = "Answer from this snapshot. Ask me before looking anywhere else.";
@@ -82,7 +93,7 @@ export function dashboardAskPrompt(snapshot: DashboardAskSnapshot, question: str
  * visible and editable, while text thrown away is not recoverable.
  */
 function withoutPreviousAsk(draft: string): string {
-	if (!draft.startsWith(DASHBOARD_ASK_HEADER)) return draft.trim();
+	if (!ASK_HEADERS.some((header) => draft.startsWith(header))) return draft.trim();
 	const lines = draft.split("\n");
 	const instruction = lines.indexOf(DASHBOARD_ASK_INSTRUCTION);
 	// The instruction, a blank line, then the question: the rest is theirs.
