@@ -7,6 +7,15 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// The product this bundle belongs to. Chrome shows the extension's name, its
+// toolbar tooltip and its tab groups, so they name the product that installed
+// it rather than the one this source was written for.
+function productName() {
+	const brands = JSON.parse(readFileSync(path.join(frontend, "src", "shared", "brands.json"), "utf8"));
+	const brand = brands[process.env.AO_BRAND ?? ""] ?? brands.legacy;
+	return brand.visibleName;
+}
 const source = path.join(frontend, "src", "browser-extension");
 export const outDir = path.join(frontend, "browser-extension");
 
@@ -21,6 +30,7 @@ export const entries = [
 ];
 
 export async function buildBrowserExtension() {
+	const product = productName();
 	rmSync(outDir, { recursive: true, force: true });
 	mkdirSync(outDir, { recursive: true });
 	for (const [name, entry] of entries) {
@@ -28,6 +38,7 @@ export async function buildBrowserExtension() {
 			configFile: false,
 			logLevel: "warn",
 			publicDir: false,
+			define: { __AO_PRODUCT_NAME__: JSON.stringify(product) },
 			build: {
 				outDir,
 				emptyOutDir: false,
@@ -45,6 +56,12 @@ export async function buildBrowserExtension() {
 		copyFileSync(path.join(source, "icons", `icon-${size}.png`), path.join(outDir, `icon-${size}.png`));
 	}
 	const manifest = JSON.parse(readFileSync(path.join(source, "manifest.json"), "utf8"));
+	// The manifest is written per brand for the same reason as the strings above:
+	// Chrome lists this extension under the product that installed it.
+	const named = (value) => value.replaceAll("Orchestrator", product);
+	manifest.name = named(manifest.name);
+	manifest.description = named(manifest.description);
+	if (manifest.action?.default_title) manifest.action.default_title = named(manifest.action.default_title);
 	writeFileSync(path.join(outDir, "manifest.json"), `${JSON.stringify(manifest, null, "\t")}\n`);
 	return outDir;
 }

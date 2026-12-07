@@ -31,7 +31,8 @@ vi.mock("./scripts/build-mac-dmg.mjs", async (importOriginal) => {
 	return { ...actual, checkMacDmgLayout };
 });
 
-import config, { extraResourcesForPlatform, labelMacBundle, macSignOptionsForFile, WINDOWS_DISPLAY_NAME } from "./forge.config";
+import config, { extraResourcesForPlatform, labelMacBundle, macSignOptionsForFile } from "./forge.config";
+import { LEGACY_BRAND } from "./src/shared/brand";
 
 // Minimal synthetic Mach-O headers (thin little-endian + fat big-endian), the
 // two on-disk layouts the signing selector must tell apart. Full parser
@@ -382,19 +383,25 @@ describe("postMake artifact verification", () => {
 });
 
 describe("Windows app labels", () => {
-	it("matches the installer display name without renaming the executable or bundle", async () => {
-		expect(WINDOWS_DISPLAY_NAME).toBe("Orchestrator.inc");
-		// Package metadata is the BlueAshAI fork's; the packaged legacy profile (AO_BRAND unset) keeps the
-		// Orchestrator display name above.
-		expect(appPackage.author).toBe("BlueAshAI");
+	// Two names, two jobs. The install identity (displayName) decides the install
+	// folder, the uninstaller's own filename and the product filename, so it must
+	// not move; the name a person reads (visibleName) is free to change. These run
+	// under the default profile, so the expected values are the legacy brand's.
+	it("labels Windows with the visible name and installs under the identity", async () => {
+		expect(LEGACY_BRAND.displayName).toBe("Orchestrator.inc");
+		expect(LEGACY_BRAND.visibleName).toBe("Orchestrator");
+		// Package metadata is the Blue Ash AI fork's.
+		expect(appPackage.author).toBe("Blue Ash AI");
 		expect(config.packagerConfig?.win32metadata).toEqual({
-			FileDescription: WINDOWS_DISPLAY_NAME,
-			InternalName: WINDOWS_DISPLAY_NAME,
-			ProductName: WINDOWS_DISPLAY_NAME,
+			FileDescription: LEGACY_BRAND.visibleName,
+			InternalName: LEGACY_BRAND.displayName,
+			ProductName: LEGACY_BRAND.visibleName,
 		});
 		const windowsInstaller = config.makers?.find((maker) => maker instanceof MakerNSIS);
 		await windowsInstaller?.prepareConfig("x64");
-		expect(windowsInstaller?.config.productName).toBe(WINDOWS_DISPLAY_NAME);
+		expect(windowsInstaller?.config.productName).toBe(LEGACY_BRAND.displayName);
+		expect(windowsInstaller?.config.nsis?.shortcutName).toBe(LEGACY_BRAND.visibleName);
+		expect(windowsInstaller?.config.nsis?.uninstallDisplayName).toBe(LEGACY_BRAND.visibleName);
 		expect(windowsInstaller?.config.appId).toBe("dev.agent-orchestrator.desktop");
 		expect(appPackage.name).toBe("agent-orchestrator");
 		expect(appPackage.productName).toBe("BlueAshAI");
@@ -419,7 +426,7 @@ describe("packaged authentication callback registration", () => {
 	it("declares ao-app in the macOS bundle and Linux package metadata", () => {
 		expect(config.packagerConfig?.protocols).toEqual([
 			{
-				name: "Orchestrator authentication callback",
+				name: `${LEGACY_BRAND.visibleName} authentication callback`,
 				schemes: ["ao-app"],
 			},
 		]);

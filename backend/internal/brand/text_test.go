@@ -56,16 +56,14 @@ func TestTextLeavesIdentifiersAndUpstreamServicesAlone(t *testing.T) {
 		"agent-orchestrator: managed opencode activity plugin",
 		"Sign in to Orchestrator Cloud to use remote hosts.",
 		"Lokale Orchestrator-Cloud-Anmeldung",
-		"the Orchestrator Browser Bridge extension",
-		"Orchestrator-Browser-Bridge",
 	} {
 		if got := Text(s); got != s {
 			t.Errorf("Text(%q) = %q, want it unchanged", s, got)
 		}
 	}
 	// A product mention next to a kept name is still rewritten.
-	const mixed = "Orchestrator registers the Orchestrator Browser Bridge"
-	if got, want := Text(mixed), "Blue Ash AI registers the Orchestrator Browser Bridge"; got != want {
+	const mixed = "Orchestrator signs in to Orchestrator Cloud"
+	if got, want := Text(mixed), "Blue Ash AI signs in to Orchestrator Cloud"; got != want {
 		t.Errorf("Text(%q)\n got %q\nwant %q", mixed, got, want)
 	}
 }
@@ -109,4 +107,61 @@ func TestTextMatchesTheRulesForEveryByteBoundary(t *testing.T) {
 func ExampleText() {
 	fmt.Println(Text("the Orchestrator daemon is not running"))
 	// Output: the Orchestrator daemon is not running
+}
+
+func TestAgentTextKeepsTheSessionRoleAndRenamesTheProduct(t *testing.T) {
+	original := VisibleName
+	VisibleName = "Blue Ash AI"
+	t.Cleanup(func() { VisibleName = original })
+
+	cases := []struct{ in, want string }{
+		// The role's own phrases stay as written, in both the heading and the plural.
+		{"## Orchestrator Agent Role", "## Orchestrator Agent Role"},
+		{"## Orchestrator Agent Coordination", "## Orchestrator Agent Coordination"},
+		{"Orchestrators must pass the target session", "Orchestrators must pass the target session"},
+		{"## Project-Specific Orchestrator Rules", "## Project-Specific Orchestrator Rules"},
+		// The product is rewritten around them.
+		{"Use Orchestrator's native reviewer", "Use Blue Ash AI's native reviewer"},
+		{"a standalone Agent Orchestrator worker", "a standalone Blue Ash AI worker"},
+		{"an Orchestrator-managed workspace", "a Blue Ash AI-managed workspace"},
+		{"Orchestrator.inc keeps it", "Blue Ash AI keeps it"},
+		// Both in one line: only the product moves.
+		{
+			"Orchestrators use Orchestrator's reviewer under ## Orchestrator Agent Role",
+			"Orchestrators use Blue Ash AI's reviewer under ## Orchestrator Agent Role",
+		},
+		// Left alone: the lowercase role, upstream's own services, identifiers.
+		{"letting the orchestrator know", "letting the orchestrator know"},
+		// The bridge extension is this product's own, so it takes this product's name.
+		{"the Orchestrator Browser Bridge", "the Blue Ash AI Browser Bridge"},
+		{"Orchestrator Cloud", "Orchestrator Cloud"},
+		{"KindOrchestrator", "KindOrchestrator"},
+	}
+	for _, c := range cases {
+		if got := AgentText(c.in); got != c.want {
+			t.Errorf("AgentText(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestAgentTextIsUnchangedInAnUnstampedBuild(t *testing.T) {
+	const s = "Orchestrators use Orchestrator's reviewer"
+	if got := AgentText(s); got != s {
+		t.Errorf("AgentText(%q) = %q, want it unchanged", s, got)
+	}
+}
+
+// The Browser Bridge extension is this product's own: it is built and installed
+// per brand (frontend/scripts/build-browser-extension.mjs), so the name a
+// person reads is the product that ships it, not upstream.
+func TestTextNamesTheBridgeExtensionAfterThisProduct(t *testing.T) {
+	stamp(t)
+	for in, want := range map[string]string{
+		"the Orchestrator Browser Bridge extension": "the Blue Ash AI Browser Bridge extension",
+		"Orchestrator-Browser-Bridge":               "Blue Ash AI-Browser-Bridge",
+	} {
+		if got := Text(in); got != want {
+			t.Errorf("Text(%q) = %q, want %q", in, got, want)
+		}
+	}
 }

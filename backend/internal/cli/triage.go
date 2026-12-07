@@ -15,6 +15,8 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/binaryutil"
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 	"github.com/aoagents/agent-orchestrator/backend/internal/skillassets"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // triagePromptTemplate holds only what the program's draft format needs. How to
@@ -39,7 +41,7 @@ func triagePrompt(dir string, terminal bool) string {
 	if terminal {
 		mode = "Terminal mode: do not post to GitHub. Tell the user to leave the agent; the program then shows the text and asks for approval."
 	}
-	return fmt.Sprintf(triagePromptTemplate, filepath.Join(dir, "SKILL.md"), filepath.Join(dir, "context.md"), filepath.Join(dir, "bug-report.md"), mode)
+	return fmt.Sprintf(brand.AgentText(triagePromptTemplate), filepath.Join(dir, "SKILL.md"), filepath.Join(dir, "context.md"), filepath.Join(dir, "bug-report.md"), mode)
 }
 
 func newTriageCommand(c *commandContext) *cobra.Command {

@@ -319,9 +319,12 @@ const ignoreStdStreamError = (err: NodeJS.ErrnoException): void => {
 process.stdout.on("error", ignoreStdStreamError);
 process.stderr.on("error", ignoreStdStreamError);
 
-// The name shown in window titles, the menu bar, the dock, and the About panel.
-// Packaged bundle and installer filenames are unchanged.
-const APP_DISPLAY_NAME = BRAND.displayName;
+// The name shown in window titles, the menu bar, the dock, and the About panel:
+// the product's name as a person writes it, not the concatenated install
+// identity. Nothing on disk follows it — userData is pinned below from the
+// install home, and the bundle, installer and executable names are separate
+// brand fields (see src/shared/brand.ts).
+const APP_DISPLAY_NAME = BRAND.visibleName;
 
 // Must run before app ready so the About panel and default-menu role labels use it.
 // Unpackaged runs get a distinct name so the dev window, dock menu, and About

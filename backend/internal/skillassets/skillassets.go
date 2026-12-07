@@ -23,6 +23,8 @@ import (
 	"strings"
 
 	"embed"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 //go:embed using-ao bug-triage
@@ -84,6 +86,11 @@ func materialize(name, destDir string) error {
 		if err != nil {
 			return fmt.Errorf("read embedded %q: %w", p, err)
 		}
+		// Agents are told to read these skills, so they must name the product
+		// this build is, exactly as the system prompt does. The role keeps its
+		// own name, and `ao`, paths and command names are left alone because
+		// AgentText only rewrites the product's word.
+		b = []byte(brand.AgentText(string(b)))
 		if err := os.WriteFile(target, b, 0o600); err != nil {
 			return fmt.Errorf("write %q: %w", target, err)
 		}

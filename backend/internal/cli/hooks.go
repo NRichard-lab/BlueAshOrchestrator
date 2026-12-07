@@ -28,6 +28,8 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/pricing"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // sessionIDPattern bounds the AO_SESSION_ID we will place in a request path to
@@ -710,7 +712,7 @@ func (c *commandContext) emitArtifactNudge(agent, event, sessionID string, paylo
 	var out claudePreToolUseDenyOutput
 	out.HookSpecificOutput.HookEventName = "PreToolUse"
 	out.HookSpecificOutput.PermissionDecision = "deny"
-	out.HookSpecificOutput.PermissionDecisionReason = artifactNudgeReason
+	out.HookSpecificOutput.PermissionDecisionReason = brand.AgentText(artifactNudgeReason)
 	if err := json.NewEncoder(c.deps.Out).Encode(out); err != nil {
 		c.reportHookFailure(agent, event, sessionID, fmt.Errorf("write artifact nudge: %w", err))
 	}
@@ -795,9 +797,9 @@ func (c *commandContext) emitComputerUsePermissionNotice(agent, event, sessionID
 		return
 	}
 	var out claudePostToolUseOutput
-	out.SystemMessage = computerUsePermissionNotice
+	out.SystemMessage = brand.AgentText(computerUsePermissionNotice)
 	out.HookSpecificOutput.HookEventName = hookEventName
-	out.HookSpecificOutput.AdditionalContext = computerUsePermissionContext
+	out.HookSpecificOutput.AdditionalContext = brand.AgentText(computerUsePermissionContext)
 	if err := json.NewEncoder(c.deps.Out).Encode(out); err != nil {
 		c.reportHookFailure(agent, event, sessionID, fmt.Errorf("write computer use permission notice: %w", err))
 	}
@@ -823,7 +825,7 @@ func reviewerPermissionDecision(payload []byte, workerSessionID string) claudePe
 	var out claudePermissionHookOutput
 	out.HookSpecificOutput.HookEventName = "PermissionRequest"
 	out.HookSpecificOutput.Decision.Behavior = "deny"
-	out.HookSpecificOutput.Decision.Message = reviewerPermissionDenyMessage
+	out.HookSpecificOutput.Decision.Message = brand.AgentText(reviewerPermissionDenyMessage)
 	if p.ToolName != "Bash" || !claudecode.ReviewerSubmitCommandAllowed(p.ToolInput.Command, workerSessionID) {
 		return out
 	}

@@ -20,6 +20,7 @@ import { humanPath, type Point } from "./human-path";
 import { keyEvents } from "./keys";
 import { mouseCapture } from "./pointer-capture";
 import { BridgeError } from "./protocol";
+import { PRODUCT_NAME } from "./product";
 
 const PROTOCOL_VERSION = "1.3";
 /** How long a debugger screenshot may wait for Chrome to produce a frame. */
@@ -300,7 +301,7 @@ export class TrustedInput {
 	async dialog(tabId: number, operation: "status" | "accept" | "dismiss", promptText?: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
 		const pending = this.pendingDialogs.get(tabId);
 		if (operation === "status") return pending ? { open: true, ...pending } : { open: false };
-		if (!pending) throw new BridgeError("DIALOG_NOT_OPEN", "No dialog opened by an Orchestrator action is waiting on this page");
+		if (!pending) throw new BridgeError("DIALOG_NOT_OPEN", `No dialog opened by a ${PRODUCT_NAME} action is waiting on this page`);
 		return this.withDebugger(tabId, async (send) => {
 			await send("Page.handleJavaScriptDialog", { accept: operation === "accept", ...(promptText !== undefined ? { promptText } : {}) });
 			this.pendingDialogs.delete(tabId);

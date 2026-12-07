@@ -1,11 +1,12 @@
 // AO session ↔ Chrome tab group ownership. Each AO session works only in its
-// own tab group ("Orchestrator · <session>"), opened in the background of the
+// own tab group ("<product> · <session>"), opened in the background of the
 // window the user last used, or in a window of its own when there is none. Tabs get AO's
 // logical ids (t1, t2, …). A tab the user drags out of the group is no longer
 // the agent's; a tab the user drags in becomes the agent's.
 
 import type { ChromeApi, Tab } from "./chrome-api";
 import { BridgeError } from "./protocol";
+import { PRODUCT_NAME } from "./product";
 
 const GROUP_COLORS = ["blue", "cyan", "green", "purple", "pink", "orange", "yellow", "red"];
 const STORAGE_KEY = "aoSessions";
@@ -24,7 +25,7 @@ export type SessionTabs = {
 export type ActiveTab = { logicalId: string; tabId: number; tab: Tab };
 
 export function groupTitle(sessionId: string): string {
-	return `Orchestrator · ${sessionId.length > 24 ? `${sessionId.slice(0, 23)}…` : sessionId}`;
+	return `${PRODUCT_NAME} · ${sessionId.length > 24 ? `${sessionId.slice(0, 23)}…` : sessionId}`;
 }
 
 export function groupColor(sessionId: string): string {
@@ -113,7 +114,7 @@ export class SessionTabRegistry {
 		if (session.groupId !== undefined && tab.groupId !== session.groupId) {
 			delete session.tabs[logicalId];
 			await this.save();
-			throw new BridgeError("BROWSER_TARGET_MISMATCH", `Tab ${logicalId} left this session's Orchestrator tab group`);
+			throw new BridgeError("BROWSER_TARGET_MISMATCH", `Tab ${logicalId} left this session's ${PRODUCT_NAME} tab group`);
 		}
 		return { logicalId, tabId, tab };
 	}

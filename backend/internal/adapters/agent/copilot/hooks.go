@@ -11,6 +11,8 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/hookutil"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 const (
@@ -193,7 +195,7 @@ func installCopilotAgent(workspacePath, sessionID, inlinePrompt, promptFile stri
 func copilotAgentProfile(agentName, sessionID, systemPrompt string) string {
 	return "---\n" +
 		"name: " + agentName + "\n" +
-		"description: Orchestrator role profile for session " + strings.TrimSpace(sessionID) + ". Use for all work in this session.\n" +
+		brand.AgentText("description: Orchestrator role profile for session ") + strings.TrimSpace(sessionID) + ". Use for all work in this session.\n" +
 		"target: github-copilot\n" +
 		"---\n\n" +
 		hookutil.CopilotAgentProfileSentinel + "\n\n" +

@@ -41,9 +41,8 @@ const PRODUCT = resolveBrand(process.env.AO_BRAND);
 // shortcut/launcher at the SAME name. Drift here means a broken Start menu
 // shortcut on Windows (#2414) or "could not find the Electron app binary" on deb.
 const EXECUTABLE_NAME = TEST_IDENTITY?.executableName ?? PRODUCT.executableName;
-export const WINDOWS_DISPLAY_NAME = "Orchestrator.inc";
 const AUTH_PROTOCOL = {
-	name: "Orchestrator authentication callback",
+	name: `${PRODUCT.visibleName} authentication callback`,
 	schemes: [PRODUCT.protocolScheme],
 };
 const AUTH_PROTOCOL_MIME_TYPE = `x-scheme-handler/${PRODUCT.protocolScheme}`;
@@ -215,9 +214,11 @@ const config: ForgeConfig = {
 		executableName: EXECUTABLE_NAME,
 		// Match the Windows installer without changing the executable name.
 		win32metadata: {
-			FileDescription: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
+			// Read by people (Explorer, Task Manager, the UAC prompt), so these
+			// carry the product's visible name; the install identity is separate.
+			FileDescription: TEST_IDENTITY?.productName ?? PRODUCT.visibleName,
 			InternalName: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
-			ProductName: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
+			ProductName: TEST_IDENTITY?.productName ?? PRODUCT.visibleName,
 		},
 		extendInfo: {
 			// macOS 26+ draws the Icon Composer icon from Resources/Assets.car;
@@ -230,8 +231,8 @@ const config: ForgeConfig = {
 			// helper's own usage strings and its disclaim. Without the speech key
 			// it kills the helper. The microphone string also covers terminals and
 			// agents, which macOS attributes to this app.
-			NSSpeechRecognitionUsageDescription: "Orchestrator turns your speech into message text.",
-			NSMicrophoneUsageDescription: "Orchestrator uses the microphone for dictation and for tools you run in it.",
+			NSSpeechRecognitionUsageDescription: `${PRODUCT.visibleName} turns your speech into message text.`,
+			NSMicrophoneUsageDescription: `${PRODUCT.visibleName} uses the microphone for dictation and for tools you run in it.`,
 		},
 		protocols: [AUTH_PROTOCOL],
 		appCategoryType: "public.app-category.developer-tools",
@@ -413,25 +414,40 @@ const config: ForgeConfig = {
 		new MakerNSIS(
 			{
 				appId: TEST_IDENTITY?.appId ?? PRODUCT.appId,
-				// The name shown in the installer, the updater, the shortcuts, and
-				// Windows Apps. It matches the app's display name in main.ts.
+				// NOT a label: electron-builder derives the install folder, the
+				// uninstaller's own filename and the product filename from this, so
+				// it stays the install identity and an upgrade keeps its folder.
+				// What a person reads comes from shortcutName and
+				// uninstallDisplayName below.
 				productName: TEST_IDENTITY?.productName ?? PRODUCT.displayName,
 				// Match the packaged binary name so the Start menu shortcut targets
 				// the real "agent-orchestrator.exe" (not "Agent Orchestrator.exe").
 				executableName: EXECUTABLE_NAME,
 				icon: "assets/icon.ico",
-				// Keep the installer filename unchanged. electron-builder names it
-				// after productName by default.
+				// electron-builder would name the installer after the product filename
+				// above, which is the install identity; the download a person is handed
+				// carries the product's name instead. The published asset keeps its own
+				// stable name (brands.json windowsAssetName), which `ao start` fetches.
 				nsis: TEST_IDENTITY
 					? {
 							artifactName: TEST_IDENTITY.installerArtifactName,
 							// A test install must not add shortcuts to the real user profile.
 							createDesktopShortcut: false,
 							createStartMenuShortcut: false,
+							// Same display fields as a production build, so a test install
+							// exercises the path that separates the name from the identity.
+							shortcutName: TEST_IDENTITY.visibleName,
+							uninstallDisplayName: TEST_IDENTITY.visibleName,
 							// Production include + the test-only ao-instance.json pin (see makers/test-identity.ts).
 							include: writeTestInstallerInclude(TEST_IDENTITY),
 						}
-					: { artifactName: PRODUCT.installerArtifactName },
+					: {
+							artifactName: PRODUCT.installerArtifactName,
+							// The two names a person reads on Windows. Both default to the
+							// product filename above, which is an identity, not a name.
+							shortcutName: PRODUCT.visibleName,
+							uninstallDisplayName: PRODUCT.visibleName,
+						},
 				...(TEST_IDENTITY ? { compression: "store" as const } : {}),
 			},
 			["win32"],

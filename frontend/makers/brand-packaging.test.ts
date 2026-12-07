@@ -10,11 +10,13 @@ const pkg = JSON.parse(read("package.json"));
 
 describe("BlueAshAI package metadata", () => {
 	it("carries the product name, author, homepage and a fork-lineage preview version", () => {
+		// The install identity, which electron-builder turns into the install
+		// folder and the uninstaller's filename; not a label.
 		expect(pkg.productName).toBe("BlueAshAI");
-		expect(pkg.author).toBe("BlueAshAI");
+		expect(pkg.author).toBe("Blue Ash AI");
 		expect(pkg.homepage).toBe("https://github.com/NRichard-lab/BlueAshOrchestrator");
 		expect(pkg.version).toMatch(/^0\.15\.4-blueash\.\d+$/);
-		expect(read("index.html")).toContain("<title>BlueAshAI</title>");
+		expect(read("index.html")).toContain("<title>Blue Ash AI</title>");
 	});
 });
 
@@ -76,5 +78,40 @@ describe("production build settings", () => {
 			expect(live, name).not.toMatch(/cron:/);
 		}
 		expect(read("harness-release-feeds.yml")).not.toMatch(/^\s*pull_request:/m);
+	});
+});
+
+// Renaming what a person reads must not move an installed product. electron-builder
+// derives the install folder, the uninstaller's own filename and the product filename
+// from the NSIS productName, and the uninstall registry key from the appId, so those
+// stay exactly as the installed BlueAshAI build already has them; the Apps & Features
+// entry, the shortcut and the exe's version info come from the visible name instead.
+describe("BlueAshAI Windows naming separates the install identity from the label", () => {
+	const forge = read("forge.config.ts");
+
+	it("keeps every identity an existing install is found by", () => {
+		expect(BLUEASHAI_BRAND.displayName).toBe("BlueAshAI");
+		expect(BLUEASHAI_BRAND.appId).toBe("ai.blueash.desktop");
+		expect(BLUEASHAI_BRAND.executableName).toBe("BlueAshAI");
+		expect(BLUEASHAI_BRAND.windowsInstallDirName).toBe("BlueAshAI");
+		expect(BLUEASHAI_BRAND.windowsAssetName).toBe("BlueAshAI-win32-x64.exe");
+		expect(BLUEASHAI_BRAND.memoriesDirName).toBe("BlueAshAI");
+		expect(BLUEASHAI_BRAND.stateDirName).toBe(".blueashai");
+		expect(BLUEASHAI_BRAND.updaterCacheDirName).toBe("blueashai-updater");
+		// The NSIS product name is that identity, never the label.
+		expect(forge).toContain("productName: TEST_IDENTITY?.productName ?? PRODUCT.displayName");
+	});
+
+	it("reads Blue Ash AI wherever Windows shows a name", () => {
+		expect(BLUEASHAI_BRAND.visibleName).toBe("Blue Ash AI");
+		expect(BLUEASHAI_BRAND.installerArtifactName).toBe("Blue Ash AI Setup ${version}.${ext}");
+		for (const field of [
+			"FileDescription: TEST_IDENTITY?.productName ?? PRODUCT.visibleName",
+			"ProductName: TEST_IDENTITY?.productName ?? PRODUCT.visibleName",
+			"shortcutName: PRODUCT.visibleName",
+			"uninstallDisplayName: PRODUCT.visibleName",
+		]) {
+			expect(forge).toContain(field);
+		}
 	});
 });

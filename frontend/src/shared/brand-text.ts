@@ -115,9 +115,11 @@ const UPSTREAM_NAME = "Orchestrator";
 // One product-name occurrence, with the neighbours that have to change with it:
 //   1: a leading "an ", a French elision (d', qu') or the "Agent " of the old two-word name
 //   2: the ".inc" of the upstream display name
-// Not matched: the word inside a longer identifier, and the names of upstream's own Cloud service
-// and Browser Bridge extension. A trailing "s" (German genitive) stays in place after the name.
-const PRODUCT_NAME = /(?<![A-Za-z0-9_])(\b[Aa]n |(?:[Dd]|[Qq]u)['’]|Agent )?Orchestrator(\.inc\b)?(?=s?(?![A-Za-z0-9_]))(?![ -](?:Cloud|Browser[ -]Bridge))/g;
+// Not matched: the word inside a longer identifier, and the name of upstream's own Cloud service.
+// The Browser Bridge extension is this product's own (it is built and installed per brand, see
+// scripts/build-browser-extension.mjs), so it takes the product's name here too.
+// A trailing "s" (German genitive) stays in place after the name.
+const PRODUCT_NAME = /(?<![A-Za-z0-9_])(\b[Aa]n |(?:[Dd]|[Qq]u)['’]|Agent )?Orchestrator(\.inc\b)?(?=s?(?![A-Za-z0-9_]))(?![ -]Cloud)/g;
 
 const PLURAL_SUFFIX = /_(?:zero|one|two|few|many|other)$/;
 

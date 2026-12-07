@@ -1,10 +1,10 @@
 {
 	"name": "agent-orchestrator",
 	"productName": "BlueAshAI",
-	"version": "0.15.4-blueash.5",
+	"version": "0.15.4-blueash.6",
 	"private": true,
-	"description": "BlueAshAI desktop app (fork of the agent-orchestrator desktop)",
-	"author": "BlueAshAI",
+	"description": "Blue Ash AI desktop app (fork of the agent-orchestrator desktop)",
+	"author": "Blue Ash AI",
 	"license": "MIT",
 	"homepage": "https://github.com/NRichard-lab/BlueAshOrchestrator",
 	"main": ".vite/build/main.js",

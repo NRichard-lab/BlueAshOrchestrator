@@ -23,7 +23,7 @@ describe("dashboardAskPrompt", () => {
 	it("carries the dashboard's counts and the question, and nothing else", () => {
 		expect(dashboardAskPrompt(snapshot, "What needs my attention?")).toBe(
 			[
-				"Snapshot of my dashboard today (counts only):",
+				"Snapshot of Blue Assistant today (counts only):",
 				"- Active workers: 3 across 2 projects (working 1, validating 0, in review 1, ready to merge 1)",
 				"- Workers that need me: 1",
 				"- Open pull requests: 4 (changes requested 1, awaiting review 1, checks or conflicts 1, ready to merge 1)",
@@ -110,6 +110,31 @@ and check the release branch`);
 		expect(text).toBe(`${dashboardAskPrompt(snapshot, "Which reviews come first?")}
 
 and check the release branch`);
+	});
+
+	it("still recognizes a draft written with an earlier header, keeping the typed text", () => {
+		// A draft left in the composer before the header was renamed.
+		const previous = [
+			"Snapshot of my dashboard today (counts only):",
+			"- Active workers: 1 across 1 projects (working 1)",
+			"- Workers that need me: 0",
+			"- Open pull requests: 0 (changes requested 0, awaiting review 0, checks or conflicts 0, ready to merge 0)",
+			"",
+			"Answer from this snapshot. Ask me before looking anywhere else.",
+			"",
+			"Plan my day",
+			"",
+			"refactor the cache",
+		].join("\n");
+		writeChatComposerText(scope, previous);
+
+		draftDashboardQuestion(snapshot, "Which reviews come first?");
+
+		const text = draftText();
+		expect(text).toBe(`${dashboardAskPrompt(snapshot, "Which reviews come first?")}\n\nrefactor the cache`);
+		// The old block is gone rather than stacked under the new one.
+		expect(text).not.toContain("Snapshot of my dashboard today");
+		expect(text.split("refactor the cache")).toHaveLength(2);
 	});
 
 	it("keeps a draft whose snapshot block it can no longer recognize", () => {

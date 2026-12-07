@@ -7,6 +7,8 @@ import (
 	"runtime"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // envComputerUse on a chat session's `ao mcp` server makes it offer the
@@ -75,5 +77,5 @@ func macPrivacyPromptFor(chat, desktopOwned bool) string {
 	if chat || !desktopOwned || promptGOOS != "darwin" {
 		return ""
 	}
-	return macPrivacyPrompt
+	return brand.AgentText(macPrivacyPrompt)
 }
