@@ -35,6 +35,9 @@ func (c *LocalProvidersController) client() *http.Client {
 func (c *LocalProvidersController) Register(r chi.Router) {
 	r.Get("/local-providers", c.list)
 	r.Post("/local-providers", c.add)
+	// A plain conversation with the linked endpoint and model, and only with
+	// those: see local_chat.go.
+	r.Post("/local-providers/chat", c.chat)
 	r.Get("/local-providers/harness-link", c.getLink)
 	r.Put("/local-providers/harness-link", c.putLink)
 	r.Delete("/local-providers/harness-link", c.deleteLink)

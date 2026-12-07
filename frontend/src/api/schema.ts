@@ -1718,6 +1718,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/local-providers/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the linked Local endpoint and model for one reply */
+        post: operations["chatWithLocalModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/local-providers/harness-link": {
         parameters: {
             query?: never;
@@ -6322,6 +6339,22 @@ export interface components {
         ControllersKillSessionRequest: {
             callerSessionId?: string;
             deleteArtifacts?: boolean;
+        };
+        ControllersLocalChatMessage: {
+            content: string;
+            role: string;
+        };
+        ControllersLocalChatRequest: {
+            messages: components["schemas"]["ControllersLocalChatMessage"][];
+        };
+        ControllersLocalChatResponse: {
+            endpoint: string;
+            model: string;
+            reply: string;
+        };
+        ControllersLocalChatUnavailable: {
+            error: string;
+            reason: string;
         };
         ControllersLocalHarnessLink: {
             endpointName?: string;
@@ -15425,6 +15458,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ControllersLocalProviderError"];
+                };
+            };
+        };
+    };
+    chatWithLocalModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControllersLocalChatRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalChatResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalProviderError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalChatUnavailable"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControllersLocalChatUnavailable"];
                 };
             };
         };

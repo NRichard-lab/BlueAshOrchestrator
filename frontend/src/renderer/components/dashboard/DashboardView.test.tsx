@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { newChatDraftScope, readChatSessionDraft } from "../../lib/chat-drafts";
 import { DASHBOARD_ASK_HEADER } from "../../lib/dashboard-ask";
+import { DASHBOARD_WIDGETS_STORAGE_KEY, useDashboardWidgetsStore } from "../../stores/dashboard-widgets-store";
 import { useUiStore } from "../../stores/ui-store";
 import { DashboardView } from "./DashboardView";
 
@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	search: vi.fn(),
 	openExternal: vi.fn(),
+	availability: vi.fn(),
+	sendLocalChat: vi.fn(),
 }));
 
 vi.mock("../NotificationCenter", () => ({ NotificationCenter: () => null }));
@@ -38,6 +40,15 @@ vi.mock("../../lib/memories-api", () => ({
 	},
 }));
 vi.mock("../../lib/bridge", () => ({ aoBridge: { app: { openExternal: mocks.openExternal } } }));
+// The dashboard chat's only model: the endpoint and model linked to Local.
+vi.mock("../../lib/dashboard-chat", async () => {
+	const actual = await vi.importActual<typeof import("../../lib/dashboard-chat")>("../../lib/dashboard-chat");
+	return {
+		...actual,
+		fetchLocalChatAvailability: mocks.availability,
+		sendLocalChat: mocks.sendLocalChat,
+	};
+});
 
 const pr = (number: number, overrides: Record<string, unknown> = {}) => ({
 	url: `https://github.com/acme/app/pull/${number}`,
@@ -92,11 +103,15 @@ function renderDashboard() {
 	};
 }
 
-const draftText = () => readChatSessionDraft(newChatDraftScope()).composer.text;
+/** The chat's composer, which the brief and the suggestions write into. */
+const composer = () => screen.getByRole("textbox", { name: "Ask Blue Assistant" });
+const askPanel = () => screen.getByRole("region", { name: "Ask about today" });
 
 beforeEach(() => {
 	window.localStorage.clear();
-	useUiStore.setState({ newChatDraftRevision: 0 });
+	useUiStore.setState({ newChatDraftRevision: 0, settingsModal: null });
+	useDashboardWidgetsStore.getState().resetWidgets();
+	window.localStorage.clear();
 	mocks.navigate.mockReset();
 	mocks.openExternal.mockReset();
 	mocks.workspaces = liveWorkspaces;
@@ -106,6 +121,8 @@ beforeEach(() => {
 	mocks.status.mockReset().mockResolvedValue(readyStore);
 	mocks.list.mockReset().mockResolvedValue([]);
 	mocks.search.mockReset();
+	mocks.availability.mockReset().mockResolvedValue({ linked: true, endpointName: "bionic", model: "qwen3-30b" });
+	mocks.sendLocalChat.mockReset().mockResolvedValue({ reply: "Two workers need you.", model: "qwen3-30b", endpoint: "bionic" });
 });
 
 describe("DashboardView", () => {
@@ -165,41 +182,139 @@ describe("DashboardView", () => {
 		});
 	});
 
-	it("asks about today through the new chat, sharing counts and no names", async () => {
+	it("puts the brief's question in the chat's composer without sending it", async () => {
 		const user = userEvent.setup();
 		renderDashboard();
+		await waitFor(() => expect(composer()).toBeInTheDocument());
 
-		// The brief's button and the assistant card share one name; the brief's comes first.
-		await user.click(screen.getAllByRole("button", { name: "Ask about today" })[0]);
+		await user.click(screen.getByRole("button", { name: "Ask about today" }));
 
-		const draft = draftText();
-		expect(draft.startsWith(DASHBOARD_ASK_HEADER)).toBe(true);
-		expect(draft).toContain("- Active workers: 3 across 2 projects");
-		expect(draft).toContain("- Open pull requests: 2 (changes requested 1,");
-		expect(draft).toContain("- Automations: 2 enabled, 1 paused, 1 with a failed last run");
-		expect(draft.endsWith("What should I know about today?")).toBe(true);
-		// Titles, project names, pull request addresses and automation names stay on the page.
-		for (const secret of ["Add search", "Fix login", "Cache layer", "Web app", "API", "github.com", "Morning digest"]) {
-			expect(draft).not.toContain(secret);
-		}
-		// The existing new chat takes it from there: nothing is sent from here.
-		expect(mocks.navigate).toHaveBeenCalledWith({ to: "/new", search: {} });
-		expect(useUiStore.getState().newChatDraftRevision).toBe(1);
+		expect(composer()).toHaveValue("What should I know about today?");
+		expect(composer()).toHaveFocus();
+		// Only an explicit send reaches the model, and the page never navigates away.
+		expect(mocks.sendLocalChat).not.toHaveBeenCalled();
+		expect(mocks.navigate).not.toHaveBeenCalled();
 	});
 
-	it("takes a suggested or typed question the same way", async () => {
+	it("puts a suggested prompt in the same composer, also without sending it", async () => {
 		const user = userEvent.setup();
 		renderDashboard();
+		await waitFor(() => expect(composer()).toBeInTheDocument());
 
 		await user.click(screen.getByRole("button", { name: "Plan my day" }));
-		expect(draftText().endsWith("Plan my day")).toBe(true);
 
-		const send = screen.getByRole("button", { name: "Open in new chat" });
+		expect(composer()).toHaveValue("Plan my day");
+		expect(composer()).toHaveFocus();
+		expect(mocks.sendLocalChat).not.toHaveBeenCalled();
+
+		// A second suggestion replaces the first rather than stacking on it.
+		await user.click(screen.getByRole("button", { name: "Which reviews come first?" }));
+		expect(composer()).toHaveValue("Which reviews come first?");
+	});
+
+	it("answers in the panel, carrying the day's counts and no names", async () => {
+		const user = userEvent.setup();
+		renderDashboard();
+		await waitFor(() => expect(composer()).toBeInTheDocument());
+
+		const send = screen.getByRole("button", { name: "Send" });
 		expect(send).toBeDisabled();
-		await user.type(screen.getByRole("textbox", { name: "Ask Blue Assistant" }), "Which worker is stuck?");
+		await user.click(screen.getByRole("button", { name: "Ask about today" }));
 		await user.click(send);
-		expect(draftText().endsWith("Which worker is stuck?")).toBe(true);
-		expect(mocks.navigate).toHaveBeenCalledTimes(2);
+
+		expect(await within(askPanel()).findByText("Two workers need you.")).toBeInTheDocument();
+		const [messages] = mocks.sendLocalChat.mock.calls[0] as [Array<{ role: string; content: string }>];
+		expect(messages.map((message) => message.role)).toEqual(["system", "user"]);
+		expect(messages[0].content).toContain(DASHBOARD_ASK_HEADER);
+		expect(messages[0].content).toContain("- Active workers: 3 across 2 projects");
+		expect(messages[0].content).toContain("- Open pull requests: 2 (changes requested 1,");
+		expect(messages[0].content).toContain("- Automations: 2 enabled, 1 paused, 1 with a failed last run");
+		expect(messages[1].content).toBe("What should I know about today?");
+		// Titles, project names, pull request addresses and automation names stay on the page.
+		const sent = JSON.stringify(messages);
+		for (const secret of ["Add search", "Fix login", "Cache layer", "Web app", "API", "github.com", "Morning digest"]) {
+			expect(sent).not.toContain(secret);
+		}
+		// The composer empties and is ready for the follow-up.
+		expect(composer()).toHaveValue("");
+	});
+
+	it("carries the conversation into a follow-up, with the day's counts still above it", async () => {
+		const user = userEvent.setup();
+		renderDashboard();
+		await waitFor(() => expect(composer()).toBeInTheDocument());
+
+		await user.type(composer(), "What needs my attention?");
+		await user.click(screen.getByRole("button", { name: "Send" }));
+		expect(await within(askPanel()).findByText("Two workers need you.")).toBeInTheDocument();
+
+		mocks.sendLocalChat.mockResolvedValue({ reply: "Start with Fix login.", model: "qwen3-30b", endpoint: "bionic" });
+		await user.type(composer(), "Which one first?");
+		await user.click(screen.getByRole("button", { name: "Send" }));
+		expect(await within(askPanel()).findByText("Start with Fix login.")).toBeInTheDocument();
+
+		const [messages] = mocks.sendLocalChat.mock.calls[1] as [Array<{ role: string; content: string }>];
+		expect(messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+		expect(messages[0].content).toContain(DASHBOARD_ASK_HEADER);
+		expect(messages[1].content).toBe("What needs my attention?");
+		expect(messages[2].content).toBe("Two workers need you.");
+		expect(messages[3].content).toBe("Which one first?");
+		// Both turns stay readable in the panel.
+		expect(within(askPanel()).getByText("What needs my attention?")).toBeInTheDocument();
+	});
+
+	it("names the linked endpoint and model that answered, and offers no other agent", async () => {
+		renderDashboard();
+
+		expect(await within(askPanel()).findByText("bionic · qwen3-30b")).toBeInTheDocument();
+		// No agent, model or account picker: this surface has exactly one model.
+		expect(within(askPanel()).queryByRole("combobox")).not.toBeInTheDocument();
+		for (const other of ["Claude", "Codex", "Cursor", "Cloud", "Gemini"]) {
+			expect(within(askPanel()).queryByText(new RegExp(other, "i"))).not.toBeInTheDocument();
+		}
+	});
+
+	it("says what to link when no local model is linked, and asks nothing", async () => {
+		const user = userEvent.setup();
+		mocks.availability.mockResolvedValue({ linked: false });
+		renderDashboard();
+
+		expect(await within(askPanel()).findByText(/Link a local endpoint and model/)).toBeInTheDocument();
+		// Nothing to type into, and no fallback was asked.
+		expect(screen.queryByRole("textbox", { name: "Ask Blue Assistant" })).not.toBeInTheDocument();
+		expect(mocks.sendLocalChat).not.toHaveBeenCalled();
+
+		await user.click(within(askPanel()).getByRole("button", { name: "Open Local settings" }));
+		expect(useUiStore.getState().settingsModal).toMatchObject({ section: "harness", harnessView: "local" });
+	});
+
+	it("does not claim a model is ready when the link could not be read", async () => {
+		mocks.availability.mockRejectedValue(new Error("daemon down"));
+		renderDashboard();
+
+		expect(await within(askPanel()).findByText("The linked local model could not be read.")).toBeInTheDocument();
+		expect(screen.queryByRole("textbox", { name: "Ask Blue Assistant" })).not.toBeInTheDocument();
+	});
+
+	it("reports an endpoint that will not answer, and tries the same question again", async () => {
+		const user = userEvent.setup();
+		mocks.sendLocalChat.mockRejectedValue({ reason: "unreachable", detail: "connection refused" });
+		renderDashboard();
+		await waitFor(() => expect(composer()).toBeInTheDocument());
+
+		await user.type(composer(), "What needs my attention?");
+		await user.click(screen.getByRole("button", { name: "Send" }));
+
+		const failure = await within(askPanel()).findByText(/did not answer\. connection refused/);
+		expect(failure).toHaveAttribute("role", "alert");
+
+		mocks.sendLocalChat.mockResolvedValue({ reply: "Two workers need you.", model: "qwen3-30b", endpoint: "bionic" });
+		await user.click(within(askPanel()).getByRole("button", { name: "Try again" }));
+
+		expect(await within(askPanel()).findByText("Two workers need you.")).toBeInTheDocument();
+		// The question is asked once more, not twice over.
+		const [messages] = mocks.sendLocalChat.mock.calls[1] as [Array<{ role: string; content: string }>];
+		expect(messages.filter((message) => message.role === "user")).toHaveLength(1);
 	});
 
 	it("reports the workspace list it could not read instead of showing zeroes", async () => {
@@ -217,14 +332,19 @@ describe("DashboardView", () => {
 		expect(screen.getByText("Today's work could not be read.")).toBeInTheDocument();
 		expect(screen.queryByText("Nothing is running right now.")).not.toBeInTheDocument();
 
-		await user.click(screen.getAllByRole("button", { name: "Ask about today" })[0]);
-		const draft = draftText();
-		expect(draft).toContain("- Workers: could not be read just now");
-		expect(draft).toContain("- Pull requests: could not be read just now");
-		// No zero may reach the agent as if it were known.
-		expect(draft).not.toContain("Active workers: 0");
-		expect(draft).not.toContain("Open pull requests: 0");
-		expect(draft).not.toContain("Automations:");
+		await waitFor(() => expect(composer()).toBeInTheDocument());
+		await user.click(screen.getByRole("button", { name: "Ask about today" }));
+		await user.click(screen.getByRole("button", { name: "Send" }));
+
+		await waitFor(() => expect(mocks.sendLocalChat).toHaveBeenCalled());
+		const [messages] = mocks.sendLocalChat.mock.calls[0] as [Array<{ role: string; content: string }>];
+		const context = messages[0].content;
+		expect(context).toContain("- Workers: could not be read just now");
+		expect(context).toContain("- Pull requests: could not be read just now");
+		// No zero may reach the model as if it were known.
+		expect(context).not.toContain("Active workers: 0");
+		expect(context).not.toContain("Open pull requests: 0");
+		expect(context).not.toContain("Automations:");
 	});
 
 	it("waits for the workspace list rather than showing it as empty", () => {
@@ -246,6 +366,96 @@ describe("DashboardView", () => {
 		// Automations answered, so the brief reports them rather than going quiet.
 		expect(screen.getByText("2 automations enabled.")).toBeInTheDocument();
 		expect(screen.queryByText("Nothing is running right now.")).not.toBeInTheDocument();
+	});
+
+	describe("Your widgets", () => {
+		const WIDGETS = ["Workers", "Pull request reviews", "Automations", "Memories"];
+
+		/** The widget regions in the order they are laid out on the page. */
+		const widgetNames = () =>
+			screen
+				.getAllByRole("region")
+				.map((region) => {
+					const labelledBy = region.getAttribute("aria-labelledby");
+					const label = labelledBy ? document.getElementById(labelledBy)?.textContent : region.getAttribute("aria-label");
+					return (label ?? "").trim();
+				})
+				.filter((name) => WIDGETS.includes(name));
+
+		it("shows every widget in the shipped order until a preference says otherwise", () => {
+			renderDashboard();
+			expect(widgetNames()).toEqual(["Workers", "Pull request reviews", "Automations", "Memories"]);
+			// The list of widgets is not in the way until it is asked for.
+			expect(screen.queryByRole("list", { name: "Widgets" })).not.toBeInTheDocument();
+		});
+
+		it("hides a widget and shows it again, and keeps the choice across a restart", async () => {
+			const user = userEvent.setup();
+			const { unmount } = renderDashboard();
+
+			await user.click(screen.getByRole("button", { name: "Customize" }));
+			const toggle = screen.getByRole("switch", { name: "Automations" });
+			expect(toggle).toBeChecked();
+			await user.click(toggle);
+
+			expect(widgetNames()).toEqual(["Workers", "Pull request reviews", "Memories"]);
+			expect(screen.queryByRole("region", { name: "Automations" })).not.toBeInTheDocument();
+
+			// A restart reads the saved preference rather than starting over.
+			expect(window.localStorage.getItem(DASHBOARD_WIDGETS_STORAGE_KEY)).toContain("automations");
+			unmount();
+			renderDashboard();
+			expect(widgetNames()).toEqual(["Workers", "Pull request reviews", "Memories"]);
+
+			await user.click(screen.getByRole("button", { name: "Customize" }));
+			await user.click(screen.getByRole("switch", { name: "Automations" }));
+			expect(widgetNames()).toEqual(["Workers", "Pull request reviews", "Automations", "Memories"]);
+		});
+
+		it("reorders a widget from the keyboard, and keeps the order across a restart", async () => {
+			const user = userEvent.setup();
+			const { unmount } = renderDashboard();
+
+			await user.click(screen.getByRole("button", { name: "Customize" }));
+			await user.click(screen.getByRole("button", { name: "Move Memories up" }));
+			await user.click(screen.getByRole("button", { name: "Move Memories up" }));
+
+			expect(widgetNames()).toEqual(["Workers", "Memories", "Pull request reviews", "Automations"]);
+
+			unmount();
+			renderDashboard();
+			expect(widgetNames()).toEqual(["Workers", "Memories", "Pull request reviews", "Automations"]);
+		});
+
+		it("cannot move the first widget up or the last one down", async () => {
+			const user = userEvent.setup();
+			renderDashboard();
+
+			await user.click(screen.getByRole("button", { name: "Customize" }));
+			expect(screen.getByRole("button", { name: "Move Workers up" })).toBeDisabled();
+			expect(screen.getByRole("button", { name: "Move Memories down" })).toBeDisabled();
+			expect(screen.getByRole("button", { name: "Move Workers down" })).toBeEnabled();
+		});
+
+		it("says so when every widget is hidden, and resets back to the default", async () => {
+			const user = userEvent.setup();
+			renderDashboard();
+
+			await user.click(screen.getByRole("button", { name: "Customize" }));
+			for (const name of WIDGETS) {
+				await user.click(screen.getByRole("switch", { name }));
+			}
+
+			expect(widgetNames()).toEqual([]);
+			expect(screen.getByText("Every widget is hidden.")).toBeInTheDocument();
+			// The chat is not a widget, so it is still there to ask in.
+			expect(askPanel()).toBeInTheDocument();
+
+			await user.click(screen.getByRole("button", { name: "Reset to default" }));
+			expect(widgetNames()).toEqual(["Workers", "Pull request reviews", "Automations", "Memories"]);
+			// Nothing is left to reset, so the action goes away.
+			expect(screen.queryByRole("button", { name: "Reset to default" })).not.toBeInTheDocument();
+		});
 	});
 
 	describe("Memories", () => {

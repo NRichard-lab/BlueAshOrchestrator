@@ -335,6 +335,7 @@ func (a *API) Register(root chi.Router) {
 				clone := middleware.Timeout(max(timeout, 30*time.Minute))(next)
 				computerUse := middleware.Timeout(max(timeout, 2*time.Minute))(next)
 				stackMerge := middleware.Timeout(max(timeout, 3*time.Minute))(next)
+				localChat := middleware.Timeout(max(timeout, 5*time.Minute))(next)
 				return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 					// A clone downloads the whole repository inside the request,
 					// which takes minutes for a large repository.
@@ -355,6 +356,13 @@ func (a *API) Register(root chi.Router) {
 					// own readiness reads.
 					if chi.RouteContext(req.Context()).RoutePattern() == "/api/v1/prs/{id}/stack/merge" {
 						stackMerge.ServeHTTP(w, req)
+						return
+					}
+					// A local model generates its whole reply inside the request,
+					// and a small machine loading weights on the first turn needs
+					// longer than the ordinary REST budget.
+					if chi.RouteContext(req.Context()).RoutePattern() == controllers.LocalChatRoute {
+						localChat.ServeHTTP(w, req)
 						return
 					}
 					// A spawn, an orchestrator start or a restore runs the project's
