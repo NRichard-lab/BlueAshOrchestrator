@@ -1,20 +1,22 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ScrollArea } from "radix-ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, LayoutDashboard, WandSparkles } from "@/components/app-icons";
+import { ArrowRight, LayoutDashboard, SlidersHorizontal, WandSparkles } from "@/components/app-icons";
 import { useAutomations } from "../../hooks/useAutomations";
 import { useWorkspaceQuery } from "../../hooks/useWorkspaceQuery";
-import { draftDashboardQuestion, type DashboardAskSnapshot } from "../../lib/dashboard-ask";
+import type { DashboardAskSnapshot } from "../../lib/dashboard-ask";
 import { dashboardOverview, dashboardReviews } from "../../lib/dashboard-overview";
 import { boardKanbanColumnOrder } from "../../lib/session-presentation";
+import { useDashboardWidgetsStore, type DashboardWidgetId } from "../../stores/dashboard-widgets-store";
 import { STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../../types/workspace";
 import { PageTopbar, PageTopbarTitle } from "../PageTopbar";
 import { Button } from "../ui/button";
-import { AssistantWidget } from "./AssistantWidget";
+import { AssistantChat, type AssistantChatHandle } from "./AssistantChat";
 import { AutomationsWidget } from "./AutomationsWidget";
 import { MemoriesWidget } from "./MemoriesWidget";
 import { ReviewsWidget } from "./ReviewsWidget";
+import { WidgetPreferences } from "./WidgetPreferences";
 import { WorkersWidget } from "./WorkersWidget";
 
 /** The clock the greeting and date read, refreshed often enough to cross noon and midnight on time. */
@@ -52,7 +54,14 @@ export function DashboardView() {
 	const workspacesUnavailable = workspacesMissing && Boolean(workspaceQuery.error);
 	const automationsQuery = useAutomations();
 	const automations = automationsQuery.data;
-	const [askFailed, setAskFailed] = useState(false);
+	const chatRef = useRef<AssistantChatHandle>(null);
+	const [managingWidgets, setManagingWidgets] = useState(false);
+	const widgetOrder = useDashboardWidgetsStore((state) => state.order);
+	const hiddenWidgets = useDashboardWidgetsStore((state) => state.hidden);
+	const visibleWidgets = useMemo(
+		() => widgetOrder.filter((id) => !hiddenWidgets.includes(id)),
+		[widgetOrder, hiddenWidgets],
+	);
 
 	// The same three routes the sidebar opens a worker through: a remote host's
 	// session lives under its host, and the standalone workspace has no project
@@ -120,17 +129,12 @@ export function DashboardView() {
 		[workspaces, overview, reviews, automations],
 	);
 
-	const ask = useCallback(
-		(question: string) => {
-			if (!draftDashboardQuestion(snapshot, question)) {
-				setAskFailed(true);
-				return;
-			}
-			setAskFailed(false);
-			void navigate({ to: "/new", search: {} });
-		},
-		[navigate, snapshot],
-	);
+	// The brief and the suggested prompts write into the chat's composer and
+	// focus it. Nothing is sent: the person reads the question, edits it if they
+	// like, and presses send themselves.
+	const ask = useCallback((question: string) => {
+		chatRef.current?.fillAndFocus(question);
+	}, []);
 
 	const summary = useMemo(() => {
 		const parts: string[] = [];
@@ -150,6 +154,45 @@ export function DashboardView() {
 
 	const today = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(now);
 	const weekday = new Intl.DateTimeFormat(locale, { weekday: "long" }).format(now);
+
+	// One widget per id, so the saved order is the order they render in.
+	const widget = (id: DashboardWidgetId) => {
+		switch (id) {
+			case "workers":
+				return (
+					<WorkersWidget
+						key={id}
+						overview={overview}
+						loading={workspacesMissing && !workspacesUnavailable}
+						unavailable={workspacesUnavailable}
+						onOpen={openSession}
+					/>
+				);
+			case "reviews":
+				return (
+					<ReviewsWidget
+						key={id}
+						reviews={reviews}
+						loading={workspacesMissing && !workspacesUnavailable}
+						unavailable={workspacesUnavailable}
+						onOpen={openSession}
+					/>
+				);
+			case "automations":
+				return (
+					<AutomationsWidget
+						key={id}
+						className="@3xl:col-span-2"
+						automations={automations ?? []}
+						loading={automationsQuery.isLoading}
+						unavailable={!automations && Boolean(automationsQuery.error)}
+						onManage={() => void navigate({ to: "/automations" })}
+					/>
+				);
+			case "memories":
+				return <MemoriesWidget key={id} />;
+		}
+	};
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -188,32 +231,38 @@ export function DashboardView() {
 									</Button>
 								</section>
 
-								{/* One column when narrow; the assistant column moves beside the widgets once there is room for both. */}
+								{/* One column when narrow; the chat moves beside the widgets once there is room for both. */}
 								<div className="grid grid-cols-1 gap-x-4 gap-y-6 @5xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
 									<section aria-labelledby="dashboard-widgets" className="flex min-w-0 flex-col gap-3">
-										<h2 id="dashboard-widgets" className="text-subtitle font-semibold text-foreground">
-											{t("dashboard.widgets.title")}
-										</h2>
-										<div className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-2">
-											<WorkersWidget overview={overview} loading={workspacesMissing && !workspacesUnavailable} unavailable={workspacesUnavailable} onOpen={openSession} />
-											<ReviewsWidget reviews={reviews} loading={workspacesMissing && !workspacesUnavailable} unavailable={workspacesUnavailable} onOpen={openSession} />
-											<AutomationsWidget
-												className="@3xl:col-span-2"
-												automations={automations ?? []}
-												loading={automationsQuery.isLoading}
-												unavailable={!automations && Boolean(automationsQuery.error)}
-												onManage={() => void navigate({ to: "/automations" })}
-											/>
+										<div className="flex min-h-7 items-center gap-2">
+											<h2 id="dashboard-widgets" className="min-w-0 flex-1 text-subtitle font-semibold text-foreground">
+												{t("dashboard.widgets.title")}
+											</h2>
+											<Button
+												variant="quiet"
+												size="sm"
+												aria-pressed={managingWidgets}
+												aria-expanded={managingWidgets}
+												onClick={() => setManagingWidgets((open) => !open)}
+											>
+												<SlidersHorizontal aria-hidden="true" />
+												{t("dashboard.widgets.manage")}
+											</Button>
 										</div>
+										{managingWidgets ? <WidgetPreferences /> : null}
+										{visibleWidgets.length > 0 ? (
+											<div className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-2">
+												{visibleWidgets.map((id) => widget(id))}
+											</div>
+										) : (
+											<p className="text-sm text-muted-foreground">{t("dashboard.widgets.allHidden")}</p>
+										)}
 									</section>
 									<section aria-labelledby="dashboard-assistant" className="flex min-w-0 flex-col gap-3">
 										<h2 id="dashboard-assistant" className="text-subtitle font-semibold text-foreground">
 											{t("dashboard.assistant.title")}
 										</h2>
-										<div className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-2 @5xl:grid-cols-1">
-											<AssistantWidget onAsk={ask} failed={askFailed} />
-											<MemoriesWidget />
-										</div>
+										<AssistantChat ref={chatRef} snapshot={snapshot} />
 									</section>
 								</div>
 							</div>

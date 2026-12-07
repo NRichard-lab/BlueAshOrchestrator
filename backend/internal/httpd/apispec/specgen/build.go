@@ -1392,6 +1392,17 @@ func localProviderOperations() []operation {
 			resps:      []respUnit{{http.StatusNoContent, nil}, {http.StatusNotFound, controllers.LocalProviderError{}}},
 		},
 		{
+			method: http.MethodPost, path: "/api/v1/local-providers/chat", id: "chatWithLocalModel", tag: "settings",
+			summary: "Ask the linked Local endpoint and model for one reply",
+			reqBody: controllers.LocalChatRequest{},
+			resps: []respUnit{
+				{http.StatusOK, controllers.LocalChatResponse{}},
+				bad,
+				{http.StatusConflict, controllers.LocalChatUnavailable{}},
+				{http.StatusBadGateway, controllers.LocalChatUnavailable{}},
+			},
+		},
+		{
 			method: http.MethodGet, path: "/api/v1/local-providers/harness-link", id: "getLocalHarnessLink", tag: "settings",
 			summary: "Read which endpoint and model the Local harness runs on",
 			resps:   []respUnit{{http.StatusOK, controllers.LocalHarnessLink{}}},
