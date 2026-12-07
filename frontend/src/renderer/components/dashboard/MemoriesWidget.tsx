@@ -55,7 +55,20 @@ export function MemoriesWidget() {
 		settingsWasOpen.current = settingsOpen;
 		if (closed) void queryClient.invalidateQueries({ queryKey: dashboardMemoriesQueryKey });
 	}, [queryClient, settingsOpen]);
-	const search = useMutation({ mutationFn: (words: string) => memoriesApi.search(words) });
+	// Results belong to the store they were found in. A search started before
+	// the folder changed can land after it, and its hits open files that are no
+	// longer this store's, so every search carries the store it was asked of and
+	// an answer for any other store is dropped.
+	const storeId = status.data?.storeId ?? "";
+	const search = useMutation({
+		mutationFn: ({ words }: { words: string; storeId: string }) => memoriesApi.search(words),
+	});
+	const searchedStore = search.variables?.storeId;
+	const stale = searchedStore !== undefined && searchedStore !== storeId;
+	useEffect(() => {
+		// Clear the previous store's results rather than render them against this one.
+		if (stale) search.reset();
+	}, [search, stale]);
 	const updated = useMemo(() => new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: "medium" }), [i18n.resolvedLanguage]);
 
 	const submit = (event: FormEvent) => {
@@ -65,11 +78,11 @@ export function MemoriesWidget() {
 			search.reset();
 			return;
 		}
-		search.mutate(words);
+		search.mutate({ words, storeId });
 	};
 	const open = (attachmentId: string) => void aoBridge.app.openExternal(memoriesApi.contentUrl(attachmentId));
 
-	const hits = search.data ? mergeMemoryHits(search.data) : undefined;
+	const hits = search.data && !stale ? mergeMemoryHits(search.data) : undefined;
 	const newest = useMemo(
 		() => [...(recent.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT_ROWS),
 		[recent.data],
@@ -107,7 +120,7 @@ export function MemoriesWidget() {
 							{t("settings.memories.search")}
 						</Button>
 					</form>
-					{search.isError ? (
+					{search.isError && !stale ? (
 						<WidgetNote role="alert">{search.error instanceof Error ? search.error.message : t("dashboard.memories.unavailable")}</WidgetNote>
 					) : hits && search.data ? (
 						<>

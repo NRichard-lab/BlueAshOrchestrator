@@ -243,4 +243,45 @@ describe("dashboardReviews", () => {
 		// It sorts below everything actionable, above only what is still loading.
 		expect(reviews.pullRequests.map((item) => item.number)).toEqual([2, 1, 3, 4]);
 	});
+
+	it("does not call a pull request ready while the provider still blocks the merge", () => {
+		const reviews = dashboardReviews(
+			[
+				project("web", "Web app", [
+					// Everything this page can see says yes, and the provider still says no:
+					// branch protection, a required review it cannot name, a merge queue.
+					session({ id: "a", prs: [pr(1, { mergeability: "blocked" })] }),
+					session({ id: "b", prs: [pr(2, { mergeability: "unstable" })] }),
+					// A value from a newer daemon is not permission to merge either: it
+					// reads as unknown, which is still loading, never as ready.
+					session({ id: "c", prs: [pr(3, { mergeability: "behind" })] }),
+					session({ id: "d", prs: [pr(4)] }),
+				]),
+			],
+			name,
+			"Untitled task",
+		);
+
+		const state = (number: number) => reviews.pullRequests.find((item) => item.number === number)?.state;
+		expect(state(1)).toBe("provider_blocked");
+		expect(state(2)).toBe("provider_blocked");
+		expect(state(3)).toBe("checking");
+		expect(state(4)).toBe("ready");
+		// Only the one the provider would actually merge is counted ready.
+		expect(reviews.readyCount).toBe(1);
+		// A blocked merge is not a failing check either.
+		expect(reviews.failingCount).toBe(0);
+		expect(reviews.pullRequests.map((item) => item.number)).toEqual([1, 2, 4, 3]);
+	});
+
+	it("keeps a reason a person can act on ahead of the provider's own block", () => {
+		const reviews = dashboardReviews(
+			[project("web", "Web app", [session({ id: "a", prs: [pr(1, { mergeability: "blocked", review: "changes_requested" })] })])],
+			name,
+			"Untitled task",
+		);
+
+		expect(reviews.pullRequests[0]?.state).toBe("changes");
+		expect(reviews.changesCount).toBe(1);
+	});
 });

@@ -4128,7 +4128,7 @@
 	"dashboard.assistant.title": "アシスタント",
 	"dashboard.assistant.privacy": "今日の件数だけを添えて新しいチャットを開きます。送信するまで何も送られません。",
 	"dashboard.assistant.suggestions": "質問の候補",
-	"dashboard.assistant.inputLabel": "ダッシュボードについて質問",
+	"dashboard.assistant.inputLabel": "Blue Assistant に質問",
 	"dashboard.assistant.send": "新しいチャットで開く",
 	"dashboard.assistant.suggest.attention": "対応が必要なものは？",
 	"dashboard.assistant.suggest.plan": "今日の計画を立てる",

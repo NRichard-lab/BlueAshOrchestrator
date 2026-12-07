@@ -4128,7 +4128,7 @@
 	"dashboard.assistant.title": "어시스턴트",
 	"dashboard.assistant.privacy": "오늘의 수치만 담아 새 채팅을 엽니다. 직접 보내기 전에는 아무것도 전송되지 않습니다.",
 	"dashboard.assistant.suggestions": "추천 질문",
-	"dashboard.assistant.inputLabel": "대시보드에 대해 질문하기",
+	"dashboard.assistant.inputLabel": "Blue Assistant에게 질문하기",
 	"dashboard.assistant.send": "새 채팅에서 열기",
 	"dashboard.assistant.suggest.attention": "내가 확인해야 할 것은?",
 	"dashboard.assistant.suggest.plan": "오늘 일정 계획하기",

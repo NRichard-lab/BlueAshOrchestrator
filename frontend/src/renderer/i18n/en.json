@@ -4225,7 +4225,7 @@
 	"dashboard.assistant.title": "Assistant",
 	"dashboard.assistant.privacy": "Opens a new chat with today's counts only. Nothing is sent until you send it.",
 	"dashboard.assistant.suggestions": "Suggested questions",
-	"dashboard.assistant.inputLabel": "Ask about your dashboard",
+	"dashboard.assistant.inputLabel": "Ask Blue Assistant",
 	"dashboard.assistant.send": "Open in new chat",
 	"dashboard.assistant.suggest.attention": "What needs my attention?",
 	"dashboard.assistant.suggest.plan": "Plan my day",

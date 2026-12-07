@@ -20,13 +20,14 @@ const stateLabel: Record<DashboardPRState, MessageKey> = {
 	review: "pr.blocker.review",
 	threads: "pr.blocker.threads",
 	checks_unknown: "pr.card.checksUnknown",
+	provider_blocked: "pr.merge.blocked",
 	ready: "dashboard.reviews.ready",
 };
 
 function stateTone(state: DashboardPRState): string {
 	if (state === "ready") return "text-success";
 	if (state === "conflict" || state === "checks" || state === "cancelled") return "text-destructive";
-	if (state === "changes" || state === "threads") return "text-status-in-review";
+	if (state === "changes" || state === "threads" || state === "provider_blocked") return "text-status-in-review";
 	return "text-muted-foreground";
 }
 

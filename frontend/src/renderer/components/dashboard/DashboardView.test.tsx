@@ -193,7 +193,7 @@ describe("DashboardView", () => {
 
 		const send = screen.getByRole("button", { name: "Open in new chat" });
 		expect(send).toBeDisabled();
-		await user.type(screen.getByRole("textbox", { name: "Ask about your dashboard" }), "Which worker is stuck?");
+		await user.type(screen.getByRole("textbox", { name: "Ask Blue Assistant" }), "Which worker is stuck?");
 		await user.click(send);
 		expect(draftText().endsWith("Which worker is stuck?")).toBe(true);
 		expect(mocks.navigate).toHaveBeenCalledTimes(2);
@@ -330,6 +330,62 @@ describe("DashboardView", () => {
 
 			expect(await within(memories).findByRole("searchbox", { name: "Search memories" })).toBeInTheDocument();
 			expect(within(memories).queryByText(/Choose a Memories folder in Settings/)).not.toBeInTheDocument();
+		});
+
+		it("drops results that belong to a store the person has since replaced", async () => {
+			const user = userEvent.setup();
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-one" });
+			mocks.search.mockResolvedValue({
+				keyword: [{ memoryId: "m1", attachmentId: "f1", title: "Release notes", relPath: "notes.md", snippet: "" }],
+				semantic: [],
+				semanticAvailable: false,
+			});
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+
+			await user.type(await within(memories).findByRole("searchbox"), "cache");
+			await user.click(within(memories).getByRole("button", { name: "Search" }));
+			expect(await within(memories).findByText(/Release notes/)).toBeInTheDocument();
+
+			// Another folder is chosen in Settings: those hits open files this store
+			// does not have, so they must not survive the switch.
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-two" });
+			act(() => useUiStore.getState().openGlobalSettings("memories"));
+			act(() => useUiStore.getState().closeSettings());
+
+			await waitFor(() => expect(within(memories).queryByText(/Release notes/)).not.toBeInTheDocument());
+			expect(within(memories).queryByText("Matches by words.")).not.toBeInTheDocument();
+		});
+
+		it("ignores a search that was answered after the store changed", async () => {
+			const user = userEvent.setup();
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-one" });
+			let answer: (value: unknown) => void = () => undefined;
+			mocks.search.mockReturnValue(new Promise((resolve) => {
+				answer = resolve;
+			}));
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+
+			await user.type(await within(memories).findByRole("searchbox"), "cache");
+			await user.click(within(memories).getByRole("button", { name: "Search" }));
+
+			// The folder changes while that search is still in flight.
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-two" });
+			act(() => useUiStore.getState().openGlobalSettings("memories"));
+			act(() => useUiStore.getState().closeSettings());
+			await waitFor(() => expect(mocks.status).toHaveBeenCalledTimes(2));
+
+			await act(async () => {
+				answer({
+					keyword: [{ memoryId: "m1", attachmentId: "f1", title: "Release notes", relPath: "notes.md", snippet: "" }],
+					semantic: [],
+					semanticAvailable: false,
+				});
+			});
+
+			// The late answer belongs to the previous store, so it is not shown.
+			expect(within(memories).queryByText(/Release notes/)).not.toBeInTheDocument();
 		});
 
 		it("says why a folder that cannot be reached is unavailable", async () => {

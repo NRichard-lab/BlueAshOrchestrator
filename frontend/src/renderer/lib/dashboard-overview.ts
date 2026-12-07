@@ -1,4 +1,4 @@
-import { prBlockReason, prRepositoryFromUrl, prRepositoryShortName, type PRBlockReason } from "./pr-display";
+import { prBlockReason, prRepositoryFromUrl, prRepositoryShortName, toMergeabilityState, type PRBlockReason } from "./pr-display";
 import {
 	openPRs,
 	sessionIsActive,
@@ -116,7 +116,7 @@ export function dashboardOverview(
 
 /**
  * Where a pull request stands on this page: the first thing stopping a merge,
- * `ready` when nothing known is, or `checks_unknown`.
+ * `ready` only when the provider would merge it and its checks were read.
  *
  * `checks_unknown` is the state the board cards can resolve and this page
  * cannot. The daemon reports unknown CI both for a repository that runs no
@@ -125,8 +125,13 @@ export function dashboardOverview(
  * carry. Rather than call it "Checks running" (a wait that may never end) or
  * "Ready to merge" (a readiness nobody confirmed), the page says the checks
  * are unknown and leaves it out of the ready count.
+ *
+ * `provider_blocked` is the provider refusing the merge for a reason of its
+ * own — branch protection, a required review this PR's facts do not name, a
+ * merge queue. Passing checks and an approval do not override it: only
+ * `mergeable` is ready, exactly as `prCanMerge` gates the merge button.
  */
-export type DashboardPRState = PRBlockReason | "checks_unknown" | "ready";
+export type DashboardPRState = PRBlockReason | "checks_unknown" | "provider_blocked" | "ready";
 
 /** One pull request still in flight, with the worker that owns it. */
 export interface DashboardPullRequest {
@@ -165,12 +170,22 @@ const stateRank: Record<DashboardPRState, number> = {
 	conflict: 2,
 	checks: 3,
 	cancelled: 4,
-	ready: 5,
-	review: 6,
-	checks_unknown: 7,
-	draft: 8,
-	checking: 9,
+	provider_blocked: 5,
+	ready: 6,
+	review: 7,
+	checks_unknown: 8,
+	draft: 9,
+	checking: 10,
 };
+
+/**
+ * What is left once no blocking reason was found: readiness has to be positive,
+ * so a merge the provider still refuses, or checks nobody read, is not it.
+ */
+function prState(ci: string, mergeability: ReturnType<typeof toMergeabilityState>): DashboardPRState {
+	if (mergeability !== "mergeable") return "provider_blocked";
+	return ci === "unknown" ? "checks_unknown" : "ready";
+}
 
 /**
  * Every live worker's open pull requests, across all projects, with the review
@@ -194,13 +209,15 @@ export function dashboardReviews(
 			for (const pr of openPRs(session)) {
 				const repository = prRepositoryFromUrl(pr.url);
 				const cancelled = pr.ci === "unknown" && (pr.failingChecks ?? []).some((check) => check.status === "cancelled");
+				// An unrecognized value reads as unknown, never as permission to merge.
+				const mergeability = toMergeabilityState(pr.mergeability);
 				// noChecks keeps unknown CI from masking the reasons behind it: a PR
 				// with changes requested reads that way whether or not its checks were
 				// read. Unknown CI is then reported on its own, below.
 				const blocker = prBlockReason({
 					state: pr.state,
 					ci: pr.ci,
-					mergeability: pr.mergeability,
+					mergeability,
 					review: pr.review,
 					threads: pr.reviewComments,
 					cancelled,
@@ -215,7 +232,7 @@ export function dashboardReviews(
 					projectName: projectName(workspace),
 					hostId: workspace.hostId,
 					title: workerTitle(session, untitled),
-					state: blocker ?? (pr.ci === "unknown" ? "checks_unknown" : "ready"),
+					state: blocker ?? prState(pr.ci, mergeability),
 					updatedAt: pr.updatedAt,
 				});
 			}

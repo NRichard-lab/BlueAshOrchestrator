@@ -799,7 +799,8 @@ function toReviewDecision(value: string): SessionPRSummary["review"]["decision"]
 		: "none";
 }
 
-function toMergeabilityState(value: string): SessionPRSummary["mergeability"]["state"] {
+/** A wire mergeability value as one of the states the UI knows; anything else is unknown. */
+export function toMergeabilityState(value: string): SessionPRSummary["mergeability"]["state"] {
 	return mergeabilityStates.has(value as SessionPRSummary["mergeability"]["state"])
 		? (value as SessionPRSummary["mergeability"]["state"])
 		: "unknown";

@@ -4505,7 +4505,7 @@
 	"dashboard.assistant.title": "Ассистент",
 	"dashboard.assistant.privacy": "Открывает новый чат только с сегодняшними показателями. Ничего не отправляется, пока вы не отправите сами.",
 	"dashboard.assistant.suggestions": "Предлагаемые вопросы",
-	"dashboard.assistant.inputLabel": "Спросите о своей панели",
+	"dashboard.assistant.inputLabel": "Спросить Blue Assistant",
 	"dashboard.assistant.send": "Открыть в новом чате",
 	"dashboard.assistant.suggest.attention": "Что требует моего внимания?",
 	"dashboard.assistant.suggest.plan": "Спланировать мой день",

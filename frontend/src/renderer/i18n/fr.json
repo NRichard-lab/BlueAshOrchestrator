@@ -4214,7 +4214,7 @@
 	"dashboard.assistant.title": "Assistant",
 	"dashboard.assistant.privacy": "Ouvre un nouveau chat avec uniquement les chiffres du jour. Rien n'est envoyé tant que vous ne l'envoyez pas.",
 	"dashboard.assistant.suggestions": "Questions suggérées",
-	"dashboard.assistant.inputLabel": "Posez une question sur votre tableau de bord",
+	"dashboard.assistant.inputLabel": "Demander à Blue Assistant",
 	"dashboard.assistant.send": "Ouvrir dans un nouveau chat",
 	"dashboard.assistant.suggest.attention": "Qu'est-ce qui demande mon attention ?",
 	"dashboard.assistant.suggest.plan": "Planifier ma journée",
