@@ -48,26 +48,47 @@ export function MemoriesWidget() {
 	// show nothing of the old store until the new one has answered.
 	const queryClient = useQueryClient();
 	const [settling, setSettling] = useState(false);
+	// Bumped on every transition. Reading the list is not scoped to a store, so
+	// an answer can only be trusted under the status generation it was asked
+	// in: a later generation never reads a key an earlier answer could occupy.
+	const [generation, setGeneration] = useState(0);
 	const settingsOpen = useUiStore((state) => state.settingsModal !== null);
 	const settingsWasOpen = useRef(settingsOpen);
 	useEffect(() => {
 		const closed = settingsWasOpen.current && !settingsOpen;
 		settingsWasOpen.current = settingsOpen;
 		if (!closed) return;
+		let active = true;
 		setSettling(true);
-		void queryClient
-			.invalidateQueries({ queryKey: dashboardMemoriesQueryKey })
-			.finally(() => setSettling(false));
+		void (async () => {
+			// Never refetch the key we were showing. `memoriesApi.list()` reads
+			// whichever store the daemon has now, so refetching it under the old
+			// store's key — which `invalidateQueries` would do, before React has
+			// applied `settling` — writes the new store's rows into the old
+			// store's entry, and a later visit back to it serves them.
+			await queryClient.cancelQueries({ queryKey: dashboardMemoriesQueryKey });
+			queryClient.removeQueries({ queryKey: [...dashboardMemoriesQueryKey, "recent"] });
+			setGeneration((value) => value + 1);
+			// The store this widget belongs to, before anything is read from it.
+			await queryClient.refetchQueries({ queryKey: [...dashboardMemoriesQueryKey, "status"] });
+			if (active) setSettling(false);
+		})();
+		return () => {
+			active = false;
+		};
 	}, [queryClient, settingsOpen]);
 
 	// Keyed by the store, so one store's rows are never served from the cache
 	// while another is the one on screen: a different store is a different key
 	// with no data yet, not stale rows that open files it does not have.
 	const recent = useQuery({
-		queryKey: [...dashboardMemoriesQueryKey, "recent", storeId, storeHome],
+		queryKey: [...dashboardMemoriesQueryKey, "recent", generation, storeId, storeHome],
 		queryFn: () => memoriesApi.list(),
 		enabled: ready && !settling,
 		staleTime: 30_000,
+		// Rows name files in one store; none of them outlive the key that holds
+		// them, so going back to a store reads it again rather than remembering.
+		gcTime: 0,
 	});
 
 	// Results belong to the store they were found in. A search started before

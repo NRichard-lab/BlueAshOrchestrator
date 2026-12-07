@@ -464,6 +464,81 @@ describe("DashboardView", () => {
 			expect(await within(memories).findByRole("button", { name: /Store two note/ })).toBeInTheDocument();
 		});
 
+		it("re-reads a store it returns to instead of serving what it last held", async () => {
+			// The store the daemon would answer for right now; `list` is not scoped
+			// to one, so it always answers for whichever store is current.
+			let current = "A";
+			const rows: Record<string, Array<Record<string, unknown>>> = {
+				A: [{ id: "a1", title: "Store A note", updatedAt: "2026-12-01T10:00:00Z", attachments: [{ id: "fa" }] }],
+				B: [{ id: "b1", title: "Store B note", updatedAt: "2026-12-02T10:00:00Z", attachments: [{ id: "fb" }] }],
+			};
+			const pending: Array<(value: unknown) => void> = [];
+			let holdList = false;
+			mocks.status.mockImplementation(async () => ({ ...readyStore, storeId: `store-${current}`, homePath: `C:/${current}` }));
+			mocks.list.mockImplementation(() =>
+				holdList ? new Promise((resolve) => pending.push(resolve)) : Promise.resolve(rows[current]),
+			);
+			const memories = (() => {
+				renderDashboard();
+				return screen.getByRole("region", { name: "Memories" });
+			})();
+			const switchStore = async (to: string) => {
+				current = to;
+				act(() => useUiStore.getState().openGlobalSettings("memories"));
+				act(() => useUiStore.getState().closeSettings());
+			};
+
+			expect(await within(memories).findByRole("button", { name: /Store A note/ })).toBeInTheDocument();
+
+			// A → B, with B's list still in flight.
+			holdList = true;
+			await switchStore("B");
+			await waitFor(() => expect(within(memories).queryByText("Store A note")).not.toBeInTheDocument());
+			expect(within(memories).queryByText("Store B note")).not.toBeInTheDocument();
+			await act(async () => {
+				pending.splice(0).forEach((resolve) => resolve(rows.B));
+			});
+			holdList = false;
+			expect(await within(memories).findByRole("button", { name: /Store B note/ })).toBeInTheDocument();
+
+			// B → A again: A's rows must be read afresh, never B's left in its place.
+			holdList = true;
+			await switchStore("A");
+			await waitFor(() => expect(within(memories).queryByText("Store B note")).not.toBeInTheDocument());
+			expect(within(memories).queryByText("Store A note")).not.toBeInTheDocument();
+			await act(async () => {
+				pending.splice(0).forEach((resolve) => resolve(rows.A));
+			});
+			expect(await within(memories).findByRole("button", { name: /Store A note/ })).toBeInTheDocument();
+			expect(within(memories).queryByText("Store B note")).not.toBeInTheDocument();
+		});
+
+		it("keeps the previous store's rows away even when the new store's list fails", async () => {
+			let current = "A";
+			mocks.status.mockImplementation(async () => ({ ...readyStore, storeId: `store-${current}`, homePath: `C:/${current}` }));
+			mocks.list.mockImplementation(() =>
+				current === "A"
+					? Promise.resolve([{ id: "a1", title: "Store A note", updatedAt: "2026-12-01T10:00:00Z", attachments: [{ id: "fa" }] }])
+					: Promise.reject(new Error("unreachable")),
+			);
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+			expect(await within(memories).findByRole("button", { name: /Store A note/ })).toBeInTheDocument();
+
+			current = "B";
+			act(() => useUiStore.getState().openGlobalSettings("memories"));
+			act(() => useUiStore.getState().closeSettings());
+
+			expect(await within(memories).findByText("Memories can't be reached right now.")).toBeInTheDocument();
+			expect(within(memories).queryByText("Store A note")).not.toBeInTheDocument();
+
+			// Back to A: the failure does not stick, and A is read again.
+			current = "A";
+			act(() => useUiStore.getState().openGlobalSettings("memories"));
+			act(() => useUiStore.getState().closeSettings());
+			expect(await within(memories).findByRole("button", { name: /Store A note/ })).toBeInTheDocument();
+		});
+
 		it("says why a folder that cannot be reached is unavailable", async () => {
 			mocks.status.mockResolvedValue({ ...readyStore, state: "missing", reason: "The Memories folder is not where it was." });
 			renderDashboard();
