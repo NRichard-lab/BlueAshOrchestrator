@@ -67,11 +67,6 @@ async function prepareNativeDependencies(platform: NodeJS.Platform, arch: string
 	// Rebuild in the source tree, where prebuild-install and its helper packages
 	// are available. The Vite package intentionally carries only the resulting
 	// native runtime, not the install-time download toolchain.
-	// Local lab escape hatch: reuse an already-present Electron ABI binary when
-	// the host cannot rebuild (for example VS Build Tools not recognized by node-gyp).
-	if (process.env.AO_SKIP_NATIVE_REBUILD === "1") {
-		return;
-	}
 	await rebuild({
 		buildPath: process.cwd(),
 		electronVersion: electronPackage.version,
@@ -410,10 +405,7 @@ const config: ForgeConfig = {
 			return makeResults;
 		},
 	},
-	// AO_SKIP_NATIVE_REBUILD=1 skips Forge's better-sqlite3 rebuild so a local
-	// Windows lab can start against an already-copied Electron ABI binary when
-	// Visual Studio/node-gyp cannot rebuild (for example VS 18 Build Tools).
-	rebuildConfig: process.env.AO_SKIP_NATIVE_REBUILD === "1" ? { onlyModules: [] } : {},
+	rebuildConfig: {},
 	makers: [
 		// Windows installer: NSIS via electron-builder (see makers/maker-nsis.ts).
 		// Replaces Squirrel.Windows, which only does per-user installs with no
