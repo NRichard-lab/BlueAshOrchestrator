@@ -183,7 +183,7 @@ func (c *LocalProvidersController) completeLocalChat(
 	baseURL string,
 	link localproviders.Link,
 	messages []LocalChatMessage,
-) (reply string, reason string, err error) {
+) (reply, reason string, err error) {
 	model := localproviders.ModelIDFromOpenCode(link.Model)
 	payload, err := json.Marshal(openAIChatRequest{Model: model, Messages: messages, Stream: false})
 	if err != nil {
