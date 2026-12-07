@@ -1,36 +1,64 @@
 import { useNavigate } from "@tanstack/react-router";
-import { LayoutDashboard, TriangleAlert } from "lucide-react";
 import { ScrollArea } from "radix-ui";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ArrowRight, LayoutDashboard, WandSparkles } from "@/components/app-icons";
+import { useAutomations } from "../../hooks/useAutomations";
 import { useWorkspaceQuery } from "../../hooks/useWorkspaceQuery";
-import { dashboardOverview, type DashboardWorker } from "../../lib/dashboard-overview";
-import { boardKanbanColumnOrder, getKanbanColumnView, getSessionStatusView } from "../../lib/session-presentation";
-import { cn } from "../../lib/utils";
+import { draftDashboardQuestion, type DashboardAskSnapshot } from "../../lib/dashboard-ask";
+import { dashboardOverview, dashboardReviews } from "../../lib/dashboard-overview";
+import { boardKanbanColumnOrder } from "../../lib/session-presentation";
 import { STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../../types/workspace";
 import { PageTopbar, PageTopbarTitle } from "../PageTopbar";
+import { Button } from "../ui/button";
+import { AssistantWidget } from "./AssistantWidget";
+import { AutomationsWidget } from "./AutomationsWidget";
+import { MemoriesWidget } from "./MemoriesWidget";
+import { ReviewsWidget } from "./ReviewsWidget";
+import { WorkersWidget } from "./WorkersWidget";
 
-function Tile({ label, value, tone }: { label: string; value: number; tone?: string }) {
-	return (
-		<div className="flex flex-col gap-1">
-			<span className="text-xs text-muted-foreground">{label}</span>
-			<span className={cn("text-heading-lg font-semibold tabular-nums text-foreground", tone)}>{value}</span>
-		</div>
-	);
+/** The clock the greeting and date read, refreshed often enough to cross noon and midnight on time. */
+function useNow(): Date {
+	const [now, setNow] = useState(() => new Date());
+	useEffect(() => {
+		const timer = window.setInterval(() => setNow(new Date()), 60_000);
+		return () => window.clearInterval(timer);
+	}, []);
+	return now;
+}
+
+/** The calendar day as the person sees it; an ISO string would give the UTC day. */
+function localDate(date: Date): string {
+	const pad = (value: number) => String(value).padStart(2, "0");
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function greetingKey(hour: number) {
+	if (hour < 12) return "dashboard.brief.morning" as const;
+	if (hour < 18) return "dashboard.brief.afternoon" as const;
+	return "dashboard.brief.evening" as const;
 }
 
 export function DashboardView() {
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
+	const locale = i18n.resolvedLanguage;
 	const navigate = useNavigate();
+	const now = useNow();
 	// Cloud projects included: a worker running there is as active as a local one.
-	const workspaces = useWorkspaceQuery({ includeCloud: true }).data;
+	const workspaceQuery = useWorkspaceQuery({ includeCloud: true });
+	const workspaces = workspaceQuery.data;
+	// Absent data is never shown as zero: the widgets say which it is.
+	const workspacesMissing = !workspaces;
+	const workspacesUnavailable = workspacesMissing && Boolean(workspaceQuery.error);
+	const automationsQuery = useAutomations();
+	const automations = automationsQuery.data;
+	const [askFailed, setAskFailed] = useState(false);
 
 	// The same three routes the sidebar opens a worker through: a remote host's
 	// session lives under its host, and the standalone workspace has no project
 	// segment at all.
-	const openWorker = useCallback(
-		(worker: DashboardWorker) => {
-			const { hostId, projectId, sessionId } = worker;
+	const openSession = useCallback(
+		({ hostId, projectId, sessionId }: { hostId?: string; projectId: string; sessionId: string }) => {
 			if (hostId) {
 				void navigate({
 					to: "/host/$hostId/project/$projectId/session/$sessionId",
@@ -47,19 +75,81 @@ export function DashboardView() {
 		[navigate],
 	);
 
-	const projectName = (workspace: WorkspaceSummary) =>
-		workspace.id === STANDALONE_WORKSPACE_ID ? t("standalone.workspaceName") : workspace.name;
+	const { overview, reviews } = useMemo(() => {
+		const projectName = (workspace: WorkspaceSummary) =>
+			workspace.id === STANDALONE_WORKSPACE_ID ? t("standalone.workspaceName") : workspace.name;
+		const untitled = t("dashboard.untitledTask");
+		return {
+			overview: dashboardOverview(workspaces ?? [], boardKanbanColumnOrder, projectName, untitled),
+			reviews: dashboardReviews(workspaces ?? [], projectName, untitled),
+		};
+	}, [workspaces, t]);
 
-	const overview = useMemo(
-		() => dashboardOverview(workspaces ?? [], boardKanbanColumnOrder, projectName, t("dashboard.untitledTask")),
-		// projectName closes over t only, which changes with the language.
-		[workspaces, t],
+	const enabledAutomations = automations?.filter((automation) => automation.enabled).length ?? 0;
+
+	// What a question about today carries: the counts on this page and nothing
+	// else. A list that could not be read is left out rather than sent as zero:
+	// the widgets say they are unknown, and the snapshot has to say the same.
+	const snapshot = useMemo<DashboardAskSnapshot>(
+		() => ({
+			workers: workspaces
+				? {
+						active: overview.activeCount,
+						projects: overview.projectCount,
+						needsAttention: overview.attentionCount,
+						stages: overview.stages.map((stage) => ({ column: stage.column, count: stage.workers.length })),
+					}
+				: undefined,
+			pullRequests: workspaces
+				? {
+						open: reviews.openCount,
+						changes: reviews.changesCount,
+						awaiting: reviews.awaitingCount,
+						failing: reviews.failingCount,
+						ready: reviews.readyCount,
+					}
+				: undefined,
+			automations: automations
+				? {
+						enabled: automations.filter((automation) => automation.enabled).length,
+						paused: automations.filter((automation) => !automation.enabled).length,
+						failed: automations.filter((automation) => automation.latestRun?.status === "failed").length,
+					}
+				: undefined,
+		}),
+		[workspaces, overview, reviews, automations],
 	);
 
-	const columns = useMemo(
-		() => new Map(boardKanbanColumnOrder.map((column) => [column, getKanbanColumnView(column, t)])),
-		[t],
+	const ask = useCallback(
+		(question: string) => {
+			if (!draftDashboardQuestion(snapshot, question)) {
+				setAskFailed(true);
+				return;
+			}
+			setAskFailed(false);
+			void navigate({ to: "/new", search: {} });
+		},
+		[navigate, snapshot],
 	);
+
+	const summary = useMemo(() => {
+		const parts: string[] = [];
+		if (workspaces) {
+			if (overview.activeCount > 0) parts.push(t("dashboard.brief.workers", { count: overview.activeCount }));
+			if (overview.attentionCount > 0) parts.push(t("dashboard.brief.attention", { count: overview.attentionCount }));
+			if (reviews.openCount > 0) parts.push(t("dashboard.brief.pullRequests", { count: reviews.openCount }));
+		}
+		if (enabledAutomations > 0) parts.push(t("dashboard.brief.automations", { count: enabledAutomations }));
+		// Only a dashboard that could read its work may call the day quiet.
+		if (parts.length === 0) {
+			if (workspaces) return t("dashboard.brief.quiet");
+			return workspaceQuery.error ? t("dashboard.brief.unavailable") : t("dashboard.brief.loading");
+		}
+		return t("dashboard.brief.sentence", { summary: new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(parts) });
+	}, [workspaces, workspaceQuery.error, overview.activeCount, overview.attentionCount, reviews.openCount, enabledAutomations, locale, t]);
+
+	const today = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(now);
+	const weekday = new Intl.DateTimeFormat(locale, { weekday: "long" }).format(now);
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -69,65 +159,64 @@ export function DashboardView() {
 						{t("dashboard.title")}
 					</PageTopbarTitle>
 				}
+				actions={
+					<time dateTime={localDate(now)} className="px-2 text-xs tabular-nums whitespace-nowrap text-muted-foreground">
+						{today}
+					</time>
+				}
 			/>
 			<ScrollArea.Root asChild type="hover" scrollHideDelay={500}>
 				<main className="relative min-h-0 flex-1 overflow-hidden">
 					<ScrollArea.Viewport className="h-full w-full overscroll-contain focus-visible:outline-none">
-						<div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 pt-5 pb-6">
-							<section className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4" aria-label={t("dashboard.totals")}>
-								<Tile label={t("dashboard.activeWorkers")} value={overview.activeCount} />
-								<Tile label={t("dashboard.projects")} value={overview.projectCount} />
-								<Tile
-									label={t("dashboard.needsAttention")}
-									value={overview.attentionCount}
-									tone={overview.attentionCount > 0 ? "text-warning" : undefined}
-								/>
-								<Tile label={t("dashboard.completed")} value={overview.completedCount} />
-							</section>
+						{/* Sized by the center panel, which the sidebar and inspector narrow independently of the window. */}
+						<div className="@container mx-auto w-full max-w-7xl px-4 pt-4 pb-6 @2xl:px-6 @2xl:pt-5">
+							<div className="flex flex-col gap-6">
+								<section aria-labelledby="dashboard-brief" className="flex flex-col items-start gap-3 rounded-xl bg-card p-5 @2xl:p-7">
+									<p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+										<WandSparkles aria-hidden="true" className="size-icon-sm shrink-0" />
+										<span>{weekday}</span>
+										<span aria-hidden="true">·</span>
+										<span>{t("dashboard.brief.label")}</span>
+									</p>
+									<h2 id="dashboard-brief" className="text-heading-lg font-semibold tracking-tight text-foreground">
+										{t(greetingKey(now.getHours()))}
+									</h2>
+									<p className="max-w-prose text-sm text-muted-foreground">{summary}</p>
+									<Button size="sm" onClick={() => ask(t("dashboard.ask.todayQuestion"))}>
+										{t("dashboard.ask.today")}
+										<ArrowRight aria-hidden="true" />
+									</Button>
+								</section>
 
-							{overview.activeCount === 0 ? (
-								<div className="flex flex-col items-center gap-1 py-16 text-center">
-									<p className="text-control font-medium text-foreground">{t("dashboard.empty.title")}</p>
-									<p className="max-w-sm text-xs text-muted-foreground">{t("dashboard.empty.body")}</p>
+								{/* One column when narrow; the assistant column moves beside the widgets once there is room for both. */}
+								<div className="grid grid-cols-1 gap-x-4 gap-y-6 @5xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+									<section aria-labelledby="dashboard-widgets" className="flex min-w-0 flex-col gap-3">
+										<h2 id="dashboard-widgets" className="text-subtitle font-semibold text-foreground">
+											{t("dashboard.widgets.title")}
+										</h2>
+										<div className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-2">
+											<WorkersWidget overview={overview} loading={workspacesMissing && !workspacesUnavailable} unavailable={workspacesUnavailable} onOpen={openSession} />
+											<ReviewsWidget reviews={reviews} loading={workspacesMissing && !workspacesUnavailable} unavailable={workspacesUnavailable} onOpen={openSession} />
+											<AutomationsWidget
+												className="@3xl:col-span-2"
+												automations={automations ?? []}
+												loading={automationsQuery.isLoading}
+												unavailable={!automations && Boolean(automationsQuery.error)}
+												onManage={() => void navigate({ to: "/automations" })}
+											/>
+										</div>
+									</section>
+									<section aria-labelledby="dashboard-assistant" className="flex min-w-0 flex-col gap-3">
+										<h2 id="dashboard-assistant" className="text-subtitle font-semibold text-foreground">
+											{t("dashboard.assistant.title")}
+										</h2>
+										<div className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-2 @5xl:grid-cols-1">
+											<AssistantWidget onAsk={ask} failed={askFailed} />
+											<MemoriesWidget />
+										</div>
+									</section>
 								</div>
-							) : (
-								<div className="flex flex-col gap-8">
-									{overview.stages.map((stage) => {
-										const view = columns.get(stage.column);
-										return (
-											<section
-												key={stage.column}
-												aria-labelledby={`dashboard-stage-${stage.column}`}
-												className="flex flex-col gap-3"
-											>
-												<div className="flex items-center gap-2">
-													<span aria-hidden="true" className={cn("size-2 rounded-full", view?.dotClassName)} />
-													<h2
-														id={`dashboard-stage-${stage.column}`}
-														className={cn("text-control font-medium", view?.titleClassName)}
-													>
-														{view?.label ?? stage.column}
-													</h2>
-													<span className="text-xs tabular-nums text-muted-foreground">{stage.workers.length}</span>
-												</div>
-												{stage.workers.length === 0 ? (
-													<p className="text-xs text-muted-foreground">{t("dashboard.stageEmpty")}</p>
-												) : (
-													<ul className="flex flex-col gap-1">
-														{stage.workers.map((worker) => (
-															<WorkerRow
-																key={`${worker.projectId}:${worker.sessionId}`}
-																worker={worker}
-																onOpen={() => openWorker(worker)}
-															/>
-														))}
-													</ul>
-												)}
-											</section>
-										);
-									})}
-								</div>
-							)}
+							</div>
 						</div>
 					</ScrollArea.Viewport>
 					<ScrollArea.Scrollbar orientation="vertical" className="z-10 flex w-2 touch-none select-none p-0.5">
@@ -136,30 +225,5 @@ export function DashboardView() {
 				</main>
 			</ScrollArea.Root>
 		</div>
-	);
-}
-
-function WorkerRow({ worker, onOpen }: { worker: DashboardWorker; onOpen: () => void }) {
-	const { t } = useTranslation();
-	// The daemon's phrase when it sent one; the status label is the fallback a
-	// daemon too old to derive a phase leaves us with.
-	const phase = worker.phase ?? getSessionStatusView(worker.status, t).label;
-	return (
-		<li>
-			<button
-				type="button"
-				onClick={onOpen}
-				className="flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-start hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-			>
-				{worker.needsAttention ? (
-					<TriangleAlert aria-label={t("dashboard.needsAttention")} className="size-icon-sm shrink-0 text-warning" />
-				) : null}
-				<span className="min-w-0 flex-1 truncate text-control text-foreground">{worker.title}</span>
-				<span className="hidden min-w-0 max-w-48 shrink-0 truncate text-xs text-muted-foreground sm:inline">
-					{worker.projectName}
-				</span>
-				<span className="shrink-0 text-xs text-muted-foreground">{phase}</span>
-			</button>
-		</li>
 	);
 }

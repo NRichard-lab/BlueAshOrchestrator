@@ -110,7 +110,7 @@ function sortAutomations(items: Automation[], order: SortOrder) {
 }
 
 /** "Weekdays at 9:00 AM": a rule's cadence and clock time as a person reads it. */
-function useScheduleLabel() {
+export function useScheduleLabel() {
 	const { t, i18n } = useTranslation();
 	const locale = i18n.resolvedLanguage;
 	return (rrule: string) => {

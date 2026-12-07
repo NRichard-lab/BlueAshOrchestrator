@@ -18,6 +18,21 @@ Orchestrator remembers the session's committed interface mode. Opening a Chat se
 
 Open **Automations** from the sidebar to create recurring work, edit its prompt and schedule, enable or pause it, delete a definition, and inspect run history. Local schedules run in the daemon: keep the host awake and Orchestrator running. See [schedule behavior](/configuration/lifecycle-automation#what-ao-handles).
 
+## Blue Assistant
+
+**Blue Assistant** in the sidebar is the one page that spans every project. It opens with a brief of the day, then widgets sized to the width you give the center pane:
+
+| Widget | What it shows |
+| --- | --- |
+| **Workers** | Active workers from every project, grouped by stage, with the ones needing a person first. A row opens that worker. |
+| **Pull request reviews** | Open pull requests with what is stopping each: changes requested, awaiting review, failing checks, or ready to merge. A pull request whose checks the page cannot confirm reads **Checks unknown** rather than being counted as ready. |
+| **Automations** | Scheduled work with its cadence, next run, and how the last run finished. |
+| **Memories** | Searches your Memories store by words, and by meaning when that optional local engine is running. It reads only: choose or repair the folder in **Settings → Memories**. |
+
+A list the page cannot read says so instead of showing zero.
+
+**Ask about today** opens an ordinary new chat with the page's counts above your question. Only counts travel with it: no task titles, project names, paths, pull-request addresses, automation prompts, or memory contents. Nothing is sent until you send it, and the agent, model, and permission mode are the ones you pick in that chat.
+
 Projectless standalone tasks do not need a Git project. Cloud sessions appear only when the build and account enable that integration; their execution and data live remotely.
 
 ## Read session state
