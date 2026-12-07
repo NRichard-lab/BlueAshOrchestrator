@@ -12,10 +12,13 @@ const COLLAPSED_ROWS = 5;
 /** Every project's active workers: how many, where they stand, and who needs a person first. */
 export function WorkersWidget({
 	overview,
+	loading,
 	unavailable,
 	onOpen,
 }: {
 	overview: DashboardOverview;
+	/** The workspace list has not arrived yet; the counts below are not its answer. */
+	loading: boolean;
 	/** The workspace list could not be read; the counts below would be a guess. */
 	unavailable: boolean;
 	onOpen: (worker: DashboardWorker) => void;
@@ -33,6 +36,8 @@ export function WorkersWidget({
 		<DashboardWidget icon={<Users />} title={t("dashboard.workers.title")}>
 			{unavailable ? (
 				<WidgetNote role="alert">{t("dashboard.workers.unavailable")}</WidgetNote>
+			) : loading ? (
+				<WidgetNote role="status">{t("dashboard.loading")}</WidgetNote>
 			) : (
 				<>
 					<div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

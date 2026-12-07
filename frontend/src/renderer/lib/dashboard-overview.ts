@@ -114,6 +114,20 @@ export function dashboardOverview(
 	};
 }
 
+/**
+ * Where a pull request stands on this page: the first thing stopping a merge,
+ * `ready` when nothing known is, or `checks_unknown`.
+ *
+ * `checks_unknown` is the state the board cards can resolve and this page
+ * cannot. The daemon reports unknown CI both for a repository that runs no
+ * checks and for checks it has not read yet; the cards tell them apart with
+ * `prHasNoChecks` over loaded PR details, which the workspace list does not
+ * carry. Rather than call it "Checks running" (a wait that may never end) or
+ * "Ready to merge" (a readiness nobody confirmed), the page says the checks
+ * are unknown and leaves it out of the ready count.
+ */
+export type DashboardPRState = PRBlockReason | "checks_unknown" | "ready";
+
 /** One pull request still in flight, with the worker that owns it. */
 export interface DashboardPullRequest {
 	/** Stable across refreshes: the PR's own address. */
@@ -126,8 +140,7 @@ export interface DashboardPullRequest {
 	projectName: string;
 	hostId?: string;
 	title: string;
-	/** The first thing stopping a merge; undefined when nothing known is. */
-	blocker?: PRBlockReason;
+	state: DashboardPRState;
 	updatedAt: string;
 }
 
@@ -141,12 +154,12 @@ export interface DashboardReviews {
 	awaitingCount: number;
 	/** Failing checks or a merge conflict. */
 	failingCount: number;
-	/** Nothing known is stopping the merge. */
+	/** Nothing known is stopping the merge, and its checks were read. */
 	readyCount: number;
 }
 
 // What a person has to act on sorts first; a PR that is only waiting on CI last.
-const blockerRank: Record<PRBlockReason | "ready", number> = {
+const stateRank: Record<DashboardPRState, number> = {
 	changes: 0,
 	threads: 1,
 	conflict: 2,
@@ -154,14 +167,20 @@ const blockerRank: Record<PRBlockReason | "ready", number> = {
 	cancelled: 4,
 	ready: 5,
 	review: 6,
-	draft: 7,
-	checking: 8,
+	checks_unknown: 7,
+	draft: 8,
+	checking: 9,
 };
 
 /**
  * Every live worker's open pull requests, across all projects, with the review
- * state the daemon already derived for each. Reads the same facts the board
- * cards do, so the two never disagree about a PR.
+ * state the daemon already derived for each.
+ *
+ * These are the workspace list's PR facts, the same ones the board cards start
+ * from. The cards additionally load each PR's details; where that changes the
+ * answer — telling a repository with no checks from checks not yet read — this
+ * page reports {@link DashboardPRState.checks_unknown} rather than guessing
+ * either way.
  */
 export function dashboardReviews(
 	workspaces: readonly WorkspaceSummary[],
@@ -174,6 +193,19 @@ export function dashboardReviews(
 			if (!sessionIsActive(session)) continue;
 			for (const pr of openPRs(session)) {
 				const repository = prRepositoryFromUrl(pr.url);
+				const cancelled = pr.ci === "unknown" && (pr.failingChecks ?? []).some((check) => check.status === "cancelled");
+				// noChecks keeps unknown CI from masking the reasons behind it: a PR
+				// with changes requested reads that way whether or not its checks were
+				// read. Unknown CI is then reported on its own, below.
+				const blocker = prBlockReason({
+					state: pr.state,
+					ci: pr.ci,
+					mergeability: pr.mergeability,
+					review: pr.review,
+					threads: pr.reviewComments,
+					cancelled,
+					noChecks: true,
+				});
 				pullRequests.push({
 					key: pr.url || `${workspace.id}:${session.id}:${pr.number}`,
 					number: pr.number,
@@ -183,26 +215,16 @@ export function dashboardReviews(
 					projectName: projectName(workspace),
 					hostId: workspace.hostId,
 					title: workerTitle(session, untitled),
-					blocker: prBlockReason({
-						state: pr.state,
-						ci: pr.ci,
-						mergeability: pr.mergeability,
-						review: pr.review,
-						threads: pr.reviewComments,
-						cancelled: pr.ci === "unknown" && (pr.failingChecks ?? []).some((check) => check.status === "cancelled"),
-					}),
+					state: blocker ?? (pr.ci === "unknown" ? "checks_unknown" : "ready"),
 					updatedAt: pr.updatedAt,
 				});
 			}
 		}
 	}
 
-	pullRequests.sort(
-		(a, b) => blockerRank[a.blocker ?? "ready"] - blockerRank[b.blocker ?? "ready"] || b.updatedAt.localeCompare(a.updatedAt),
-	);
+	pullRequests.sort((a, b) => stateRank[a.state] - stateRank[b.state] || b.updatedAt.localeCompare(a.updatedAt));
 
-	const count = (...reasons: Array<PRBlockReason | undefined>) =>
-		pullRequests.filter((pr) => reasons.includes(pr.blocker)).length;
+	const count = (...states: DashboardPRState[]) => pullRequests.filter((pr) => states.includes(pr.state)).length;
 
 	return {
 		pullRequests,
@@ -210,6 +232,6 @@ export function dashboardReviews(
 		changesCount: count("changes", "threads"),
 		awaitingCount: count("review"),
 		failingCount: count("checks", "conflict", "cancelled"),
-		readyCount: count(undefined),
+		readyCount: count("ready"),
 	};
 }

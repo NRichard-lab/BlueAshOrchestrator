@@ -4,15 +4,17 @@ import { newChatDraftScope, readChatSessionDraft, writeChatComposerText } from "
 import { DASHBOARD_ASK_HEADER, dashboardAskPrompt, draftDashboardQuestion, type DashboardAskSnapshot } from "./dashboard-ask";
 
 const snapshot: DashboardAskSnapshot = {
-	activeWorkers: 3,
-	projects: 2,
-	needsAttention: 1,
-	stages: [
-		{ column: "building", count: 1 },
-		{ column: "validating", count: 0 },
-		{ column: "needs_review", count: 1 },
-		{ column: "ready", count: 1 },
-	],
+	workers: {
+		active: 3,
+		projects: 2,
+		needsAttention: 1,
+		stages: [
+			{ column: "building", count: 1 },
+			{ column: "validating", count: 0 },
+			{ column: "needs_review", count: 1 },
+			{ column: "ready", count: 1 },
+		],
+	},
 	pullRequests: { open: 4, changes: 1, awaiting: 1, failing: 1, ready: 1 },
 	automations: { enabled: 2, paused: 1, failed: 0 },
 };
@@ -37,6 +39,15 @@ describe("dashboardAskPrompt", () => {
 	it("says nothing about automations it could not read", () => {
 		const prompt = dashboardAskPrompt({ ...snapshot, automations: undefined }, "Plan my day");
 		expect(prompt).not.toContain("Automations");
+	});
+
+	it("says a list could not be read instead of sending zeros for it", () => {
+		const prompt = dashboardAskPrompt({ automations: snapshot.automations }, "What needs my attention?");
+		expect(prompt).toContain("- Workers: could not be read just now, so I don't know how many are running");
+		expect(prompt).toContain("- Pull requests: could not be read just now");
+		// Nothing in it may read as a count of none.
+		expect(prompt).not.toContain("Active workers: 0");
+		expect(prompt).not.toContain("Open pull requests: 0");
 	});
 
 	it("keeps a question on one line, so it cannot pass for part of the snapshot", () => {
@@ -72,6 +83,44 @@ describe("draftDashboardQuestion", () => {
 		const text = draftText();
 		expect(text).toBe(dashboardAskPrompt(snapshot, "Which reviews come first?"));
 		expect(text.split(DASHBOARD_ASK_HEADER)).toHaveLength(2);
+	});
+
+	it("keeps typed text through a second ask, exactly once", () => {
+		writeChatComposerText(scope, "refactor the cache");
+		draftDashboardQuestion(snapshot, "Plan my day");
+		draftDashboardQuestion(snapshot, "Which reviews come first?");
+
+		const text = draftText();
+		expect(text).toBe(`${dashboardAskPrompt(snapshot, "Which reviews come first?")}
+
+refactor the cache`);
+		expect(text.split("refactor the cache")).toHaveLength(2);
+		expect(text.split(DASHBOARD_ASK_HEADER)).toHaveLength(2);
+	});
+
+	it("keeps text added below the question after the first ask", () => {
+		draftDashboardQuestion(snapshot, "Plan my day");
+		// The person types under the question the ask put there.
+		writeChatComposerText(scope, `${draftText()}
+
+and check the release branch`);
+		draftDashboardQuestion(snapshot, "Which reviews come first?");
+
+		const text = draftText();
+		expect(text).toBe(`${dashboardAskPrompt(snapshot, "Which reviews come first?")}
+
+and check the release branch`);
+	});
+
+	it("keeps a draft whose snapshot block it can no longer recognize", () => {
+		writeChatComposerText(scope, `${DASHBOARD_ASK_HEADER}
+- Active workers: 3
+
+my own edited notes`);
+		draftDashboardQuestion(snapshot, "Plan my day");
+
+		// Nothing is thrown away: a second snapshot above it is visible and editable.
+		expect(draftText()).toContain("my own edited notes");
 	});
 
 	it("reports a draft that could not be saved and leaves the page alone", () => {

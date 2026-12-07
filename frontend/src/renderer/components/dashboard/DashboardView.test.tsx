@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newChatDraftScope, readChatSessionDraft } from "../../lib/chat-drafts";
@@ -109,7 +109,7 @@ describe("DashboardView", () => {
 	it("briefs the day from live workers, pull requests and automations", () => {
 		renderDashboard();
 
-		expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
+		expect(screen.getByRole("heading", { level: 1, name: "Blue Assistant" })).toBeInTheDocument();
 		expect(screen.getByText("3 active workers, 1 needs you, 2 open pull requests, and 2 automations enabled.")).toBeInTheDocument();
 
 		const workers = screen.getByRole("region", { name: "Workers" });
@@ -199,7 +199,8 @@ describe("DashboardView", () => {
 		expect(mocks.navigate).toHaveBeenCalledTimes(2);
 	});
 
-	it("reports the workspace list it could not read instead of showing zeroes", () => {
+	it("reports the workspace list it could not read instead of showing zeroes", async () => {
+		const user = userEvent.setup();
 		mocks.workspaces = undefined;
 		mocks.workspacesError = new Error("offline");
 		mocks.automations = undefined;
@@ -209,6 +210,39 @@ describe("DashboardView", () => {
 		expect(screen.getByText("Workers could not be loaded.")).toHaveAttribute("role", "alert");
 		expect(screen.getByText("Pull requests could not be loaded.")).toBeInTheDocument();
 		expect(screen.getByText("Automations could not be loaded.")).toBeInTheDocument();
+		// The brief must not call a day it cannot see quiet.
+		expect(screen.getByText("Today's work could not be read.")).toBeInTheDocument();
+		expect(screen.queryByText("Nothing is running right now.")).not.toBeInTheDocument();
+
+		await user.click(screen.getAllByRole("button", { name: "Ask about today" })[0]);
+		const draft = draftText();
+		expect(draft).toContain("- Workers: could not be read just now");
+		expect(draft).toContain("- Pull requests: could not be read just now");
+		// No zero may reach the agent as if it were known.
+		expect(draft).not.toContain("Active workers: 0");
+		expect(draft).not.toContain("Open pull requests: 0");
+		expect(draft).not.toContain("Automations:");
+	});
+
+	it("waits for the workspace list rather than showing it as empty", () => {
+		mocks.workspaces = undefined;
+		mocks.workspacesError = null;
+		mocks.automations = undefined;
+		renderDashboard();
+
+		expect(screen.getByText("Reading today's work…")).toBeInTheDocument();
+		expect(within(screen.getByRole("region", { name: "Workers" })).getByText("Loading…")).toBeInTheDocument();
+		expect(screen.queryByText("Workers could not be loaded.")).not.toBeInTheDocument();
+	});
+
+	it("briefs what it does know when only part of the day could be read", () => {
+		mocks.workspaces = undefined;
+		mocks.workspacesError = new Error("offline");
+		renderDashboard();
+
+		// Automations answered, so the brief reports them rather than going quiet.
+		expect(screen.getByText("2 automations enabled.")).toBeInTheDocument();
+		expect(screen.queryByText("Nothing is running right now.")).not.toBeInTheDocument();
 	});
 
 	describe("Memories", () => {
@@ -280,6 +314,22 @@ describe("DashboardView", () => {
 
 			await user.click(within(memories).getByRole("button", { name: "Manage" }));
 			expect(useUiStore.getState().settingsModal).toMatchObject({ section: "memories" });
+		});
+
+		it("picks up a store created in Settings once that dialog closes", async () => {
+			const user = userEvent.setup();
+			mocks.status.mockResolvedValue({ ...readyStore, state: "unconfigured" });
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+			expect(await within(memories).findByText(/Choose a Memories folder in Settings/)).toBeInTheDocument();
+
+			// Settings is a dialog over this page, so the widget is never remounted.
+			await user.click(within(memories).getByRole("button", { name: "Manage" }));
+			mocks.status.mockResolvedValue(readyStore);
+			act(() => useUiStore.getState().closeSettings());
+
+			expect(await within(memories).findByRole("searchbox", { name: "Search memories" })).toBeInTheDocument();
+			expect(within(memories).queryByText(/Choose a Memories folder in Settings/)).not.toBeInTheDocument();
 		});
 
 		it("says why a folder that cannot be reached is unavailable", async () => {

@@ -47,7 +47,9 @@ export function DashboardView() {
 	// Cloud projects included: a worker running there is as active as a local one.
 	const workspaceQuery = useWorkspaceQuery({ includeCloud: true });
 	const workspaces = workspaceQuery.data;
-	const workspacesUnavailable = !workspaces && Boolean(workspaceQuery.error);
+	// Absent data is never shown as zero: the widgets say which it is.
+	const workspacesMissing = !workspaces;
+	const workspacesUnavailable = workspacesMissing && Boolean(workspaceQuery.error);
 	const automationsQuery = useAutomations();
 	const automations = automationsQuery.data;
 	const [askFailed, setAskFailed] = useState(false);
@@ -85,20 +87,28 @@ export function DashboardView() {
 
 	const enabledAutomations = automations?.filter((automation) => automation.enabled).length ?? 0;
 
-	// What a question about today carries: the counts on this page and nothing else.
+	// What a question about today carries: the counts on this page and nothing
+	// else. A list that could not be read is left out rather than sent as zero:
+	// the widgets say they are unknown, and the snapshot has to say the same.
 	const snapshot = useMemo<DashboardAskSnapshot>(
 		() => ({
-			activeWorkers: overview.activeCount,
-			projects: overview.projectCount,
-			needsAttention: overview.attentionCount,
-			stages: overview.stages.map((stage) => ({ column: stage.column, count: stage.workers.length })),
-			pullRequests: {
-				open: reviews.openCount,
-				changes: reviews.changesCount,
-				awaiting: reviews.awaitingCount,
-				failing: reviews.failingCount,
-				ready: reviews.readyCount,
-			},
+			workers: workspaces
+				? {
+						active: overview.activeCount,
+						projects: overview.projectCount,
+						needsAttention: overview.attentionCount,
+						stages: overview.stages.map((stage) => ({ column: stage.column, count: stage.workers.length })),
+					}
+				: undefined,
+			pullRequests: workspaces
+				? {
+						open: reviews.openCount,
+						changes: reviews.changesCount,
+						awaiting: reviews.awaitingCount,
+						failing: reviews.failingCount,
+						ready: reviews.readyCount,
+					}
+				: undefined,
 			automations: automations
 				? {
 						enabled: automations.filter((automation) => automation.enabled).length,
@@ -107,7 +117,7 @@ export function DashboardView() {
 					}
 				: undefined,
 		}),
-		[overview, reviews, automations],
+		[workspaces, overview, reviews, automations],
 	);
 
 	const ask = useCallback(
@@ -124,13 +134,19 @@ export function DashboardView() {
 
 	const summary = useMemo(() => {
 		const parts: string[] = [];
-		if (overview.activeCount > 0) parts.push(t("dashboard.brief.workers", { count: overview.activeCount }));
-		if (overview.attentionCount > 0) parts.push(t("dashboard.brief.attention", { count: overview.attentionCount }));
-		if (reviews.openCount > 0) parts.push(t("dashboard.brief.pullRequests", { count: reviews.openCount }));
+		if (workspaces) {
+			if (overview.activeCount > 0) parts.push(t("dashboard.brief.workers", { count: overview.activeCount }));
+			if (overview.attentionCount > 0) parts.push(t("dashboard.brief.attention", { count: overview.attentionCount }));
+			if (reviews.openCount > 0) parts.push(t("dashboard.brief.pullRequests", { count: reviews.openCount }));
+		}
 		if (enabledAutomations > 0) parts.push(t("dashboard.brief.automations", { count: enabledAutomations }));
-		if (parts.length === 0) return t("dashboard.brief.quiet");
+		// Only a dashboard that could read its work may call the day quiet.
+		if (parts.length === 0) {
+			if (workspaces) return t("dashboard.brief.quiet");
+			return workspaceQuery.error ? t("dashboard.brief.unavailable") : t("dashboard.brief.loading");
+		}
 		return t("dashboard.brief.sentence", { summary: new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(parts) });
-	}, [overview.activeCount, overview.attentionCount, reviews.openCount, enabledAutomations, locale, t]);
+	}, [workspaces, workspaceQuery.error, overview.activeCount, overview.attentionCount, reviews.openCount, enabledAutomations, locale, t]);
 
 	const today = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(now);
 	const weekday = new Intl.DateTimeFormat(locale, { weekday: "long" }).format(now);
@@ -179,8 +195,8 @@ export function DashboardView() {
 											{t("dashboard.widgets.title")}
 										</h2>
 										<div className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-2">
-											<WorkersWidget overview={overview} unavailable={workspacesUnavailable} onOpen={openSession} />
-											<ReviewsWidget reviews={reviews} unavailable={workspacesUnavailable} onOpen={openSession} />
+											<WorkersWidget overview={overview} loading={workspacesMissing && !workspacesUnavailable} unavailable={workspacesUnavailable} onOpen={openSession} />
+											<ReviewsWidget reviews={reviews} loading={workspacesMissing && !workspacesUnavailable} unavailable={workspacesUnavailable} onOpen={openSession} />
 											<AutomationsWidget
 												className="@3xl:col-span-2"
 												automations={automations ?? []}

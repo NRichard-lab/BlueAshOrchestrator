@@ -169,8 +169,8 @@ describe("dashboardReviews", () => {
 		// What a person has to act on leads; a PR only waiting on a reviewer comes last.
 		expect(reviews.pullRequests.map((item) => item.number)).toEqual([11, 13, 12, 14]);
 		const failing = reviews.pullRequests.find((item) => item.number === 13);
-		expect(failing).toMatchObject({ blocker: "checks", sessionId: "c", projectName: "API", repository: "app", title: "Cache layer" });
-		expect(reviews.pullRequests.find((item) => item.number === 12)?.blocker).toBeUndefined();
+		expect(failing).toMatchObject({ state: "checks", sessionId: "c", projectName: "API", repository: "app", title: "Cache layer" });
+		expect(reviews.pullRequests.find((item) => item.number === 12)?.state).toBe("ready");
 	});
 
 	it("leaves out merged and closed pull requests, orchestrators, and terminated workers", () => {
@@ -188,7 +188,7 @@ describe("dashboardReviews", () => {
 		);
 
 		expect(reviews.pullRequests.map((item) => item.number)).toEqual([5]);
-		expect(reviews.pullRequests[0]?.blocker).toBe("draft");
+		expect(reviews.pullRequests[0]?.state).toBe("draft");
 		expect(reviews.readyCount).toBe(0);
 	});
 
@@ -209,6 +209,38 @@ describe("dashboardReviews", () => {
 
 		expect(reviews.changesCount).toBe(1);
 		expect(reviews.failingCount).toBe(2);
-		expect(reviews.pullRequests.find((item) => item.number === 3)?.blocker).toBe("cancelled");
+		expect(reviews.pullRequests.find((item) => item.number === 3)?.state).toBe("cancelled");
+	});
+
+	it("reports unknown CI as unknown rather than as running checks or as ready", () => {
+		const reviews = dashboardReviews(
+			[
+				project("web", "Web app", [
+					// A repository with no checks and one whose checks have not been read
+					// are the same fact here: the cards tell them apart from loaded PR
+					// details, which the workspace list does not carry.
+					session({ id: "a", prs: [pr(1, { ci: "unknown" })] }),
+					// Unknown CI must not hide a reason a person can act on.
+					session({ id: "b", prs: [pr(2, { ci: "unknown", review: "changes_requested" })] }),
+					// Still genuinely loading: mergeability has not settled either.
+					session({ id: "c", prs: [pr(3, { ci: "pending" })] }),
+					session({ id: "d", prs: [pr(4, { mergeability: "unknown" })] }),
+				]),
+			],
+			name,
+			"Untitled task",
+		);
+
+		const state = (number: number) => reviews.pullRequests.find((item) => item.number === number)?.state;
+		expect(state(1)).toBe("checks_unknown");
+		expect(state(2)).toBe("changes");
+		expect(state(3)).toBe("checking");
+		expect(state(4)).toBe("checking");
+		// Unknown is not readiness, and it is not a failure either.
+		expect(reviews.readyCount).toBe(0);
+		expect(reviews.failingCount).toBe(0);
+		expect(reviews.changesCount).toBe(1);
+		// It sorts below everything actionable, above only what is still loading.
+		expect(reviews.pullRequests.map((item) => item.number)).toEqual([2, 1, 3, 4]);
 	});
 });

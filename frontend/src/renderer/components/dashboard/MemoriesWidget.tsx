@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, BookOpen } from "@/components/app-icons";
 import { aoBridge } from "../../lib/bridge";
@@ -11,6 +11,9 @@ import { DashboardWidget, WidgetList, WidgetNote, WidgetRow } from "./DashboardW
 
 const RECENT_ROWS = 4;
 const RESULT_ROWS = 6;
+
+/** Everything this widget reads; invalidated as one when Settings may have changed the store. */
+export const dashboardMemoriesQueryKey = ["dashboard", "memories"] as const;
 
 /**
  * Meaning matches first, then word matches not already among them. Word
@@ -32,14 +35,26 @@ export function MemoriesWidget() {
 	const { t, i18n } = useTranslation();
 	const openGlobalSettings = useUiStore((state) => state.openGlobalSettings);
 	const [query, setQuery] = useState("");
-	const status = useQuery({ queryKey: ["dashboard", "memories", "status"], queryFn: memoriesApi.status, staleTime: 30_000 });
+	const status = useQuery({ queryKey: [...dashboardMemoriesQueryKey, "status"], queryFn: memoriesApi.status, staleTime: 30_000 });
 	const ready = status.data?.state === "ready";
 	const recent = useQuery({
-		queryKey: ["dashboard", "memories", "recent"],
+		queryKey: [...dashboardMemoriesQueryKey, "recent"],
 		queryFn: () => memoriesApi.list(),
 		enabled: ready,
 		staleTime: 30_000,
 	});
+
+	// Choosing, locating or repairing the folder happens in Settings, which is a
+	// dialog over this page: the widget is never unmounted and would otherwise
+	// still offer setup for a store that now exists. Re-read once it closes.
+	const queryClient = useQueryClient();
+	const settingsOpen = useUiStore((state) => state.settingsModal !== null);
+	const settingsWasOpen = useRef(settingsOpen);
+	useEffect(() => {
+		const closed = settingsWasOpen.current && !settingsOpen;
+		settingsWasOpen.current = settingsOpen;
+		if (closed) void queryClient.invalidateQueries({ queryKey: dashboardMemoriesQueryKey });
+	}, [queryClient, settingsOpen]);
 	const search = useMutation({ mutationFn: (words: string) => memoriesApi.search(words) });
 	const updated = useMemo(() => new Intl.DateTimeFormat(i18n.resolvedLanguage, { dateStyle: "medium" }), [i18n.resolvedLanguage]);
 
