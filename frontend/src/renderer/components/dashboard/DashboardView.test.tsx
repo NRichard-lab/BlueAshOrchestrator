@@ -82,11 +82,14 @@ const readyStore = { state: "ready", homePath: "", reason: "", engine: { state: 
 
 function renderDashboard() {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return render(
-		<QueryClientProvider client={client}>
-			<DashboardView />
-		</QueryClientProvider>,
-	);
+	return {
+		client,
+		...render(
+			<QueryClientProvider client={client}>
+				<DashboardView />
+			</QueryClientProvider>,
+		),
+	};
 }
 
 const draftText = () => readChatSessionDraft(newChatDraftScope()).composer.text;
@@ -386,6 +389,79 @@ describe("DashboardView", () => {
 
 			// The late answer belongs to the previous store, so it is not shown.
 			expect(within(memories).queryByText(/Release notes/)).not.toBeInTheDocument();
+		});
+
+		it("never shows one store's recent rows while another store is on screen", async () => {
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-one", homePath: "C:/one" });
+			mocks.list.mockResolvedValue([{ id: "a1", title: "Store one note", updatedAt: "2026-12-01T10:00:00Z", attachments: [{ id: "f1" }] }]);
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+			expect(await within(memories).findByRole("button", { name: /Store one note/ })).toBeInTheDocument();
+
+			// Settings points the widget at a different folder. Store one's rows open
+			// files this store does not have, so they must not be served from cache.
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-two", homePath: "C:/two" });
+			let listTwo: (value: unknown) => void = () => undefined;
+			mocks.list.mockReturnValue(new Promise((resolve) => {
+				listTwo = resolve;
+			}));
+			act(() => useUiStore.getState().openGlobalSettings("memories"));
+			act(() => useUiStore.getState().closeSettings());
+
+			// While store two is still being read, nothing of store one is offered.
+			await waitFor(() => expect(within(memories).queryByText("Store one note")).not.toBeInTheDocument());
+			expect(within(memories).queryByRole("button", { name: /Store one note/ })).not.toBeInTheDocument();
+			expect(within(memories).queryByText("No memories yet.")).not.toBeInTheDocument();
+
+			await act(async () => {
+				listTwo([{ id: "b1", title: "Store two note", updatedAt: "2026-12-02T10:00:00Z", attachments: [{ id: "f2" }] }]);
+			});
+			expect(await within(memories).findByRole("button", { name: /Store two note/ })).toBeInTheDocument();
+			expect(within(memories).queryByText("Store one note")).not.toBeInTheDocument();
+		});
+
+		it("offers no rows from the previous store when the new one cannot be listed", async () => {
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-one", homePath: "C:/one" });
+			mocks.list.mockResolvedValue([{ id: "a1", title: "Store one note", updatedAt: "2026-12-01T10:00:00Z", attachments: [{ id: "f1" }] }]);
+			renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+			expect(await within(memories).findByRole("button", { name: /Store one note/ })).toBeInTheDocument();
+
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-two", homePath: "C:/two" });
+			mocks.list.mockRejectedValue(new Error("unreachable"));
+			act(() => useUiStore.getState().openGlobalSettings("memories"));
+			act(() => useUiStore.getState().closeSettings());
+
+			expect(await within(memories).findByText("Memories can't be reached right now.")).toBeInTheDocument();
+			expect(within(memories).queryByText("Store one note")).not.toBeInTheDocument();
+		});
+
+		it("does not serve one store's rows for another when the status alone is re-read", async () => {
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-one", homePath: "C:/one" });
+			mocks.list.mockResolvedValue([{ id: "a1", title: "Store one note", updatedAt: "2026-12-01T10:00:00Z", attachments: [{ id: "f1" }] }]);
+			const { client } = renderDashboard();
+			const memories = screen.getByRole("region", { name: "Memories" });
+			expect(await within(memories).findByRole("button", { name: /Store one note/ })).toBeInTheDocument();
+
+			// The store can change without the settings dialog: a refocus or an
+			// expired stale time re-reads the status on its own. The recent list must
+			// not keep answering for the store it was read from.
+			mocks.status.mockResolvedValue({ ...readyStore, storeId: "store-two", homePath: "C:/two" });
+			let listTwo: (value: unknown) => void = () => undefined;
+			mocks.list.mockReturnValue(new Promise((resolve) => {
+				listTwo = resolve;
+			}));
+			await act(async () => {
+				await client.invalidateQueries({ queryKey: ["dashboard", "memories", "status"] });
+			});
+
+			await waitFor(() => expect(within(memories).queryByText("Store one note")).not.toBeInTheDocument());
+			expect(within(memories).queryByRole("button", { name: /Store one note/ })).not.toBeInTheDocument();
+
+			await act(async () => {
+				listTwo([{ id: "b1", title: "Store two note", updatedAt: "2026-12-02T10:00:00Z", attachments: [{ id: "f2" }] }]);
+			});
+			expect(await within(memories).findByRole("button", { name: /Store two note/ })).toBeInTheDocument();
 		});
 
 		it("says why a folder that cannot be reached is unavailable", async () => {

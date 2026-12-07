@@ -37,34 +37,50 @@ export function MemoriesWidget() {
 	const [query, setQuery] = useState("");
 	const status = useQuery({ queryKey: [...dashboardMemoriesQueryKey, "status"], queryFn: memoriesApi.status, staleTime: 30_000 });
 	const ready = status.data?.state === "ready";
-	const recent = useQuery({
-		queryKey: [...dashboardMemoriesQueryKey, "recent"],
-		queryFn: () => memoriesApi.list(),
-		enabled: ready,
-		staleTime: 30_000,
-	});
+	// Which store answered. Both the id and the folder: a store restored from a
+	// backup into another folder keeps its id, and those are different files.
+	const storeId = status.data?.storeId ?? "";
+	const storeHome = status.data?.homePath ?? "";
 
 	// Choosing, locating or repairing the folder happens in Settings, which is a
 	// dialog over this page: the widget is never unmounted and would otherwise
-	// still offer setup for a store that now exists. Re-read once it closes.
+	// still offer setup for a store that now exists. Re-read once it closes, and
+	// show nothing of the old store until the new one has answered.
 	const queryClient = useQueryClient();
+	const [settling, setSettling] = useState(false);
 	const settingsOpen = useUiStore((state) => state.settingsModal !== null);
 	const settingsWasOpen = useRef(settingsOpen);
 	useEffect(() => {
 		const closed = settingsWasOpen.current && !settingsOpen;
 		settingsWasOpen.current = settingsOpen;
-		if (closed) void queryClient.invalidateQueries({ queryKey: dashboardMemoriesQueryKey });
+		if (!closed) return;
+		setSettling(true);
+		void queryClient
+			.invalidateQueries({ queryKey: dashboardMemoriesQueryKey })
+			.finally(() => setSettling(false));
 	}, [queryClient, settingsOpen]);
+
+	// Keyed by the store, so one store's rows are never served from the cache
+	// while another is the one on screen: a different store is a different key
+	// with no data yet, not stale rows that open files it does not have.
+	const recent = useQuery({
+		queryKey: [...dashboardMemoriesQueryKey, "recent", storeId, storeHome],
+		queryFn: () => memoriesApi.list(),
+		enabled: ready && !settling,
+		staleTime: 30_000,
+	});
+
 	// Results belong to the store they were found in. A search started before
 	// the folder changed can land after it, and its hits open files that are no
 	// longer this store's, so every search carries the store it was asked of and
 	// an answer for any other store is dropped.
-	const storeId = status.data?.storeId ?? "";
 	const search = useMutation({
 		mutationFn: ({ words }: { words: string; storeId: string }) => memoriesApi.search(words),
 	});
 	const searchedStore = search.variables?.storeId;
-	const stale = searchedStore !== undefined && searchedStore !== storeId;
+	// While the store is settling, this store is not yet known: nothing already
+	// on screen may be attributed to it.
+	const stale = settling || (searchedStore !== undefined && searchedStore !== storeId);
 	useEffect(() => {
 		// Clear the previous store's results rather than render them against this one.
 		if (stale) search.reset();
@@ -83,9 +99,13 @@ export function MemoriesWidget() {
 	const open = (attachmentId: string) => void aoBridge.app.openExternal(memoriesApi.contentUrl(attachmentId));
 
 	const hits = search.data && !stale ? mergeMemoryHits(search.data) : undefined;
+	// Rows are openable files. Show none until this store's own list has
+	// arrived: not while the store is settling, and not while its list is still
+	// being read or has failed.
+	const listed = settling || recent.isPending || recent.isError ? undefined : recent.data;
 	const newest = useMemo(
-		() => [...(recent.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT_ROWS),
-		[recent.data],
+		() => [...(listed ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT_ROWS),
+		[listed],
 	);
 
 	return (
@@ -116,7 +136,7 @@ export function MemoriesWidget() {
 							value={query}
 							onChange={(event) => setQuery(event.target.value)}
 						/>
-						<Button type="submit" variant="secondary" disabled={search.isPending}>
+						<Button type="submit" variant="secondary" disabled={search.isPending || settling}>
 							{t("settings.memories.search")}
 						</Button>
 					</form>
@@ -140,8 +160,13 @@ export function MemoriesWidget() {
 							)}
 							<WidgetNote>{search.data.semanticAvailable ? t("dashboard.memories.meaning") : t("dashboard.memories.wordsOnly")}</WidgetNote>
 						</>
+					) : settling || recent.isPending ? (
+						// This store's own list has not arrived; the previous one's rows are not an answer for it.
+						<WidgetNote role="status">{t("settings.memories.loading")}</WidgetNote>
+					) : recent.isError ? (
+						<WidgetNote role="alert">{t("dashboard.memories.unavailable")}</WidgetNote>
 					) : newest.length === 0 ? (
-						<WidgetNote>{recent.isError ? t("dashboard.memories.unavailable") : t("settings.memories.empty")}</WidgetNote>
+						<WidgetNote>{t("settings.memories.empty")}</WidgetNote>
 					) : (
 						<WidgetList label={t("dashboard.memories.recent")}>
 							{newest.map((memory) => {
