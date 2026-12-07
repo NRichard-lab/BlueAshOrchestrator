@@ -41,9 +41,8 @@ const PRODUCT = resolveBrand(process.env.AO_BRAND);
 // shortcut/launcher at the SAME name. Drift here means a broken Start menu
 // shortcut on Windows (#2414) or "could not find the Electron app binary" on deb.
 const EXECUTABLE_NAME = TEST_IDENTITY?.executableName ?? PRODUCT.executableName;
-export const WINDOWS_DISPLAY_NAME = "Orchestrator.inc";
 const AUTH_PROTOCOL = {
-	name: "Orchestrator authentication callback",
+	name: `${PRODUCT.visibleName} authentication callback`,
 	schemes: [PRODUCT.protocolScheme],
 };
 const AUTH_PROTOCOL_MIME_TYPE = `x-scheme-handler/${PRODUCT.protocolScheme}`;
@@ -232,8 +231,8 @@ const config: ForgeConfig = {
 			// helper's own usage strings and its disclaim. Without the speech key
 			// it kills the helper. The microphone string also covers terminals and
 			// agents, which macOS attributes to this app.
-			NSSpeechRecognitionUsageDescription: "Orchestrator turns your speech into message text.",
-			NSMicrophoneUsageDescription: "Orchestrator uses the microphone for dictation and for tools you run in it.",
+			NSSpeechRecognitionUsageDescription: `${PRODUCT.visibleName} turns your speech into message text.`,
+			NSMicrophoneUsageDescription: `${PRODUCT.visibleName} uses the microphone for dictation and for tools you run in it.`,
 		},
 		protocols: [AUTH_PROTOCOL],
 		appCategoryType: "public.app-category.developer-tools",
@@ -425,8 +424,10 @@ const config: ForgeConfig = {
 				// the real "agent-orchestrator.exe" (not "Agent Orchestrator.exe").
 				executableName: EXECUTABLE_NAME,
 				icon: "assets/icon.ico",
-				// Keep the installer filename unchanged. electron-builder names it
-				// after productName by default.
+				// electron-builder would name the installer after the product filename
+				// above, which is the install identity; the download a person is handed
+				// carries the product's name instead. The published asset keeps its own
+				// stable name (brands.json windowsAssetName), which `ao start` fetches.
 				nsis: TEST_IDENTITY
 					? {
 							artifactName: TEST_IDENTITY.installerArtifactName,
@@ -435,6 +436,7 @@ const config: ForgeConfig = {
 							createStartMenuShortcut: false,
 							// Same display fields as a production build, so a test install
 							// exercises the path that separates the name from the identity.
+							shortcutName: TEST_IDENTITY.visibleName,
 							uninstallDisplayName: TEST_IDENTITY.visibleName,
 							// Production include + the test-only ao-instance.json pin (see makers/test-identity.ts).
 							include: writeTestInstallerInclude(TEST_IDENTITY),

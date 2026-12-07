@@ -12,6 +12,8 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/hookutil"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 var kimiAPIKeyLineRE = regexp.MustCompile(`(?m)^\s*api_key\s*=\s*("([^"]*)"|'([^']*)'|([^\s#]+))`)
@@ -443,7 +445,7 @@ func kimiSystemPromptText(inline, file string) (string, error) {
 
 func kimiInstructionFile(systemPrompt string) string {
 	return kimiInstructionsSentinel + "\n\n" +
-		"# Agent Orchestrator Session Instructions\n\n" +
+		brand.AgentText("# Agent Orchestrator Session Instructions\n\n") +
 		strings.TrimRight(systemPrompt, "\n") + "\n\n" +
 		kimiInstructionsEnd + "\n"
 }

@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	yaml "gopkg.in/yaml.v3"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 func TestEmbeddedSkillFrontmatterIsValidYAML(t *testing.T) {
@@ -289,5 +291,56 @@ func TestArtifactGuidanceUsesPathsThatWorkInLocalSessions(t *testing.T) {
 		if !strings.Contains(guidance, want) {
 			t.Fatalf("artifact guidance missing %q", want)
 		}
+	}
+}
+
+// Agents are pointed at these skills by the system prompt, so a branded build
+// must materialize them naming the product it is, not the one they were
+// written for. The session role and the `ao` CLI keep their names.
+func TestMaterializeBrandsTheSkillForThisBuild(t *testing.T) {
+	original := brand.VisibleName
+	brand.VisibleName = "Blue Ash AI"
+	t.Cleanup(func() { brand.VisibleName = original })
+
+	dir := t.TempDir()
+	if err := Materialize(dir); err != nil {
+		t.Fatalf("Materialize: %v", err)
+	}
+	skill, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read SKILL.md: %v", err)
+	}
+	text := string(skill)
+	if !strings.Contains(text, "Blue Ash AI") {
+		t.Error("materialized skill does not name this product")
+	}
+	// Left alone: the CLI's own name and the commands an agent has to type.
+	if !strings.Contains(text, "ao ") {
+		t.Error("materialized skill lost the ao CLI")
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if !strings.Contains(line, "Orchestrator") {
+			continue
+		}
+		for _, allowed := range []string{"Orchestrator Agent", "Orchestrator Rules", "Orchestrators", "OrchestratorInc"} {
+			line = strings.ReplaceAll(line, allowed, "")
+		}
+		if strings.Contains(line, "Orchestrator") {
+			t.Errorf("materialized skill still names the product: %q", line)
+		}
+	}
+}
+
+func TestMaterializeIsUnbrandedWithoutAStampedName(t *testing.T) {
+	dir := t.TempDir()
+	if err := Materialize(dir); err != nil {
+		t.Fatalf("Materialize: %v", err)
+	}
+	skill, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read SKILL.md: %v", err)
+	}
+	if !strings.Contains(string(skill), "Orchestrator") {
+		t.Error("unstamped build should keep upstream wording")
 	}
 }
