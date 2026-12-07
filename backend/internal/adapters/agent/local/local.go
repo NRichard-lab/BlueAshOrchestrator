@@ -10,10 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/agentbase"
@@ -27,9 +25,6 @@ import (
 // Plugin is the Local worker adapter.
 type Plugin struct {
 	agentbase.Base
-	// Client is optional; tests inject a fake transport. Production probes use
-	// the default localproviders timeout client.
-	Client *http.Client
 }
 
 // New returns the Local adapter.
@@ -280,10 +275,12 @@ func (p *Plugin) SessionInfo(ctx context.Context, session ports.SessionRef) (por
 	return info, ok, nil
 }
 
-// AuthStatus is unauthorized until an endpoint+model is linked; configured when
-// the link resolves and the endpoint answers; unknown when OpenCode 2 is missing.
-// Prefer AuthStatusForRuntime when the daemon data dir is known: readiness and
-// picker checks pass that path explicitly, and the process env may not.
+// AuthStatus is unauthorized until an endpoint+model is linked and that
+// endpoint still exists; configured once the saved link resolves. Endpoint
+// reachability is independent of configured — launch reports probe failures.
+// Unknown when OpenCode 2 is missing. Prefer AuthStatusForRuntime when the
+// daemon data dir is known: readiness and picker checks pass that path
+// explicitly, and the process env may not.
 func (p *Plugin) AuthStatus(ctx context.Context) (ports.AgentAuthStatus, error) {
 	return p.authStatusForDataDir(ctx, strings.TrimSpace(os.Getenv("AO_DATA_DIR")))
 }
@@ -306,28 +303,19 @@ func (p *Plugin) authStatusForDataDir(ctx context.Context, dataDir string) (port
 	if dataDir == "" {
 		return ports.AgentAuthStatusUnauthorized, nil
 	}
-	_, linked, err := localproviders.LoadLink(dataDir)
-	if err != nil {
-		return ports.AgentAuthStatusUnknown, err
-	}
-	if !linked {
+	if _, _, _, err := localproviders.ResolveLink(dataDir); err != nil {
+		if errors.Is(err, localproviders.ErrNotLinked) {
+			return ports.AgentAuthStatusUnauthorized, nil
+		}
+		// Store IO errors come through ResolveLink unchanged; dangling links
+		// (endpoint removed, link file left behind) must stay unauthorized so
+		// New Chat does not offer Local when launch cannot resolve.
+		if _, _, loadErr := localproviders.LoadLink(dataDir); loadErr != nil {
+			return ports.AgentAuthStatusUnknown, loadErr
+		}
 		return ports.AgentAuthStatusUnauthorized, nil
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if _, _, err := localproviders.VerifyLinkedModel(probeCtx, p.client(), dataDir); err != nil {
-		// A saved link still counts as configured: the picker can offer Local,
-		// and launch reports a concrete endpoint error if the probe was stale.
-		return ports.AgentAuthStatusConfigured, nil
-	}
 	return ports.AgentAuthStatusConfigured, nil
-}
-
-func (p *Plugin) client() *http.Client {
-	if p.Client != nil {
-		return p.Client
-	}
-	return &http.Client{Timeout: localproviders.DefaultTimeout}
 }
 
 // PrepareACPConfigContent injects the linked Local provider into OpenCode 2's

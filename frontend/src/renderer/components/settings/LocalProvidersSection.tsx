@@ -142,6 +142,9 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 				throw new Error((body as { error?: string }).error || response.statusText);
 			}
 			await reload();
+			// Daemon invalidates Local auth when the removed endpoint was linked;
+			// refresh so New Chat does not keep a warm configured observation.
+			await refreshLocalReadiness();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 			setBusy(false);

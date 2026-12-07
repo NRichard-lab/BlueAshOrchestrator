@@ -1262,6 +1262,9 @@ func Run(buildVersion string) (retErr error) {
 		Agents:             agentSvc,
 		CodexAccounts:      agentSvc,
 		AgentAccounts:      freshAccountUsage{agentAccountSvc, usagePipeline},
+		InvalidateLocalAuth: func() {
+			agentSvc.InvalidateAgentAuthentication(string(domain.HarnessLocal))
+		},
 		SystemChecks:       systemChecks,
 		Installer:          systemInstall,
 		ComputerUse:        computerUse,

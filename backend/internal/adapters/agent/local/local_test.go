@@ -185,6 +185,43 @@ func TestAuthStatusConfiguredWhenLinkedEndpointIsUnreachable(t *testing.T) {
 	}
 }
 
+// A link file alone is not enough: the endpoint must still exist so launch can
+// ResolveLink. Removing the linked provider leaves a dangling link → unauthorized.
+func TestAuthStatusUnauthorizedWhenLinkedEndpointRemoved(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg"))
+
+	dataDir := t.TempDir()
+	if _, err := localproviders.Add(dataDir, localproviders.Endpoint{
+		Name: "lab", BaseURL: "http://127.0.0.1:9", Kind: localproviders.KindOpenAICompatible,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := localproviders.SaveLink(dataDir, localproviders.Link{EndpointName: "lab", Model: "coder-v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := localproviders.Remove(dataDir, "lab"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := localproviders.LoadLink(dataDir); err != nil || !ok {
+		t.Fatalf("dangling link should remain on disk: ok=%v err=%v", ok, err)
+	}
+	if _, _, _, err := localproviders.ResolveLink(dataDir); err == nil {
+		t.Fatal("ResolveLink should fail after endpoint removal")
+	}
+
+	status, _, _, err := New().AuthStatusForRuntime(context.Background(), dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != ports.AgentAuthStatusUnauthorized {
+		t.Fatalf("status = %q, want unauthorized for dangling link", status)
+	}
+}
+
 // TestLocalHarnessFakeEndpointRoundTrip verifies settings → launch → concrete
 // model id → tool exchange → session text response against a scripted
 // OpenAI-compatible server, using a fake opencode binary that performs the

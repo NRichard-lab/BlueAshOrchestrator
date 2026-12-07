@@ -100,6 +100,9 @@ type APIDeps struct {
 	// phone's endpoint-refresh route.
 	Endpoints controllers.EndpointSource
 	Installer controllers.Installer
+	// InvalidateLocalAuth marks Local harness authentication stale after a
+	// successful link save/clear or removal of the linked provider.
+	InvalidateLocalAuth func()
 	// ComputerUse is the Cua Driver integration behind Settings and the computer-use tools.
 	ComputerUse controllers.ComputerUse
 	AgentAuth   controllers.AgentAuthService
@@ -258,7 +261,10 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		system:         &controllers.SystemController{Checks: deps.SystemChecks},
 		identity:       &controllers.IdentityController{HostID: deps.HostID},
 		endpoints:      &controllers.EndpointsController{Source: deps.Endpoints},
-		localProviders: &controllers.LocalProvidersController{DataDir: cfg.DataDir},
+		localProviders: &controllers.LocalProvidersController{
+			DataDir:             cfg.DataDir,
+			InvalidateLocalAuth: deps.InvalidateLocalAuth,
+		},
 		memories:       &controllers.MemoriesController{Svc: deps.Memories},
 		telemetryID:    &controllers.TelemetryIdentityController{Source: deps.TelemetryIdentity, LifetimeSessions: deps.LifetimeSessions},
 		systemInstall:  &controllers.SystemInstallController{Installer: deps.Installer},
