@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/brand"
 )
 
 // `ao mcp` is the stdio MCP server AO passes to every chat session, so the
@@ -33,7 +35,7 @@ var mcpProtocolVersions = []string{mcpDefaultProtocolVersion, "2025-03-26", "202
 func newMCPCommand(ctx *commandContext) *cobra.Command {
 	return &cobra.Command{
 		Use:    "mcp",
-		Short:  "Serve Orchestrator's chat tools over stdio MCP (internal)",
+		Short:  brand.Text("Serve Orchestrator's chat tools over stdio MCP (internal)"),
 		Hidden: true,
 		Args:   noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -119,7 +121,7 @@ func (c *commandContext) handleMCP(ctx context.Context, state *mcpState, line []
 		resp.Result = map[string]any{}
 	case "tools/list":
 		tools := append(append([]map[string]any{}, mcpTools...), c.cuaTools(ctx, state)...)
-		resp.Result = map[string]any{"tools": tools}
+		resp.Result = map[string]any{"tools": brandedTools(tools)}
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -253,6 +255,43 @@ const (
 var mcpHTMLSchema = map[string]any{
 	"type": "string", "minLength": 1, "maxLength": maxMCPHTMLChars,
 	"description": "A complete, self-contained HTML document.",
+}
+
+// brandedTools rewrites the product name in everything the agent reads from a
+// tool definition: its title, its own description, and the description of each
+// input property. The table below is written with upstream's wording like the
+// rest of the tree, so the rewrite happens here, once, on the way out.
+//
+// The tables are package-level and shared, so every map this touches is copied
+// rather than edited in place.
+func brandedTools(tools []map[string]any) []map[string]any {
+	out := make([]map[string]any, 0, len(tools))
+	for _, tool := range tools {
+		out = append(out, brandedToolMap(tool))
+	}
+	return out
+}
+
+// brandedToolMap copies one map, rewriting the human-readable fields and
+// recursing into nested schema maps. Anything else (types, enums, required
+// lists) is carried over untouched: only prose is rewritten.
+func brandedToolMap(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for key, value := range in {
+		switch typed := value.(type) {
+		case string:
+			if key == "description" || key == "title" {
+				out[key] = brand.AgentText(typed)
+				continue
+			}
+			out[key] = typed
+		case map[string]any:
+			out[key] = brandedToolMap(typed)
+		default:
+			out[key] = value
+		}
+	}
+	return out
 }
 
 var mcpTools = []map[string]any{

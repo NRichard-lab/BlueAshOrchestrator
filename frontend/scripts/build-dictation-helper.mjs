@@ -1,16 +1,56 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { productName } from "./brand-product.mjs";
 
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Where the built helper's executable lives, inside its app bundle. */
 export const DICTATION_HELPER_EXECUTABLE = path.join("dictation-helper", "Orchestrator.app", "Contents", "MacOS", "Orchestrator");
 
-// An app bundle, not a bare binary, so macOS names it Orchestrator and shows
-// the app icon when it asks for microphone and speech recognition access.
+/**
+ * Keys macOS shows a person: the helper's name in System Settings > Privacy &
+ * Security, and the two sentences in the microphone and speech prompts. They
+ * name the product that is asking, so they carry this build's product name.
+ *
+ * CFBundleIdentifier and CFBundleExecutable are deliberately NOT here. The
+ * executable's name is a path component (DICTATION_HELPER_EXECUTABLE, and
+ * main.ts resolves the same path), and the identifier is the bundle's identity
+ * for TCC: renaming either would move the bundle or drop the permissions a
+ * person already granted.
+ */
+const PLIST_DISPLAY_KEYS = [
+  "CFBundleName",
+  "CFBundleDisplayName",
+  "NSMicrophoneUsageDescription",
+  "NSSpeechRecognitionUsageDescription",
+];
+
+/**
+ * Rewrites only the display keys' values, leaving the rest of the plist byte
+ * for byte. Done by hand rather than with a pattern: a plist is XML, the two
+ * usage descriptions are whole sentences, and a mis-anchored pattern here
+ * would quietly rename the executable or the bundle identifier.
+ */
+export function brandedPlist(plist, product) {
+  let out = plist;
+  for (const key of PLIST_DISPLAY_KEYS) {
+    const at = out.indexOf(`<key>${key}</key>`);
+    if (at === -1) continue;
+    const open = out.indexOf("<string>", at);
+    const close = out.indexOf("</string>", open);
+    if (open === -1 || close === -1) continue;
+    const value = out.slice(open + "<string>".length, close);
+    out = out.slice(0, open + "<string>".length) + value.replaceAll("Orchestrator", product) + out.slice(close);
+  }
+  return out;
+}
+
+// An app bundle, not a bare binary, so macOS names it after this product and
+// shows the app icon when it asks for microphone and speech recognition access.
 export function buildDictationHelper({ arch = process.arch } = {}) {
   if (process.platform !== "darwin") throw new Error("The dictation helper must be built on macOS");
   const cpu = arch === "arm64" ? "arm64" : arch === "x64" ? "x86_64" : undefined;
@@ -23,7 +63,10 @@ export function buildDictationHelper({ arch = process.arch } = {}) {
   mkdirSync(path.join(bundle, "Contents", "MacOS"), { recursive: true });
   mkdirSync(path.join(bundle, "Contents", "Resources"), { recursive: true });
   mkdirSync(cache, { recursive: true });
-  copyFileSync(path.join(source, "Info.plist"), path.join(bundle, "Contents", "Info.plist"));
+  writeFileSync(
+    path.join(bundle, "Contents", "Info.plist"),
+    brandedPlist(readFileSync(path.join(source, "Info.plist"), "utf8"), productName()),
+  );
   copyFileSync(path.join(frontend, "assets", "icon.icns"), path.join(bundle, "Contents", "Resources", "icon.icns"));
   const compile = spawnSync("xcrun", [
     "swiftc", "-target", `${cpu}-apple-macosx11.0`, "-O", path.join(source, "main.swift"),

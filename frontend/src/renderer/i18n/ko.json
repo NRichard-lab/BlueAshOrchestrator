@@ -682,6 +682,7 @@
 	"createProject.cloneWorking": "처리 중…",
 	"createProject.cloneCancelled": "복제를 취소했습니다. 다시 시도하거나 URL과 대상을 변경할 수 있습니다.",
 	"createProject.cloneRegistrationFailed": "프로젝트 설정에 실패했습니다. 체크아웃은 {{path}}에 보관되어 있습니다. {{message}}",
+	"createProject.createFailedBody": "Orchestrator가 이 프로젝트를 만들지 못했습니다. 다시 시도하세요.",
 	"createProject.cloneValidationKept": "저장소를 {{path}}에 복제했지만 확인하지 못했습니다. 다시 시도하면 복제하지 않고 이 체크아웃을 확인합니다.",
 	"createProject.cloneReady": "저장소를 {{path}}에 복제했습니다. 이 단계에서 프로젝트를 추가합니다.",
 	"createProject.cloneRetrySetup": "프로젝트 설정 재시도",

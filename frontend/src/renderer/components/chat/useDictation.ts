@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { aoBridge } from "../../lib/bridge";
+import { productText } from "../../../shared/brand-text";
 import type { DictationEvent } from "../../../shared/dictation";
 
 export type DictationPhase = "idle" | "starting" | "listening" | "finishing";
@@ -54,7 +55,10 @@ export function useDictation(target: DictationTarget) {
 				end(true);
 				break;
 			case "error":
-				setError(event.message);
+				// The macOS helper names the product in its permission messages
+				// ("Allow Speech Recognition for Orchestrator ..."), and this is
+				// the composer text a person reads when dictation will not start.
+				setError(productText(event.message));
 				end(true);
 				break;
 			case "exit":

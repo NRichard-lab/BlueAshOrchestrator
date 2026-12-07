@@ -61,6 +61,7 @@ import { REMOTE_TAB_REPORT, parseRemoteTabReport, type RemoteTabReport } from ".
 import type { ActCandidate } from "./browser-act-matcher";
 import { BrowserScreencast } from "./browser-screencast";
 import { type BrowserSiteBlock, canOpenInUserBrowser, classifySiteResponse } from "../shared/browser-site-block";
+import { productText } from "../shared/brand-text";
 import type { UserBrowser } from "./user-browser";
 import type {
 	BrowserLiveSink,
@@ -1835,7 +1836,7 @@ export function createBrowserViewHost(
         if (tabCommand) return;
         throw browserError(
           "BROWSER_TARGET_MISMATCH",
-          `Browser automation could not target Orchestrator tab ${tabId}`,
+          productText`Browser automation could not target Orchestrator tab ${tabId}`,
         );
       }
       await entry.ready;
@@ -1885,7 +1886,7 @@ export function createBrowserViewHost(
           // stable AO error and the next command may make a fresh bounded attempt.
           throw browserError(
             "BROWSER_TARGET_MISMATCH",
-            `Browser automation could not target Orchestrator tab ${tabId}`,
+            productText`Browser automation could not target Orchestrator tab ${tabId}`,
           );
         }
       }
@@ -4515,7 +4516,7 @@ export function createBrowserViewHost(
                       : targetTabId;
                   throw browserError(
                     "BROWSER_TARGET_MISMATCH",
-                    `Browser automation could not target Orchestrator tab ${requestedTabId}`,
+                    productText`Browser automation could not target Orchestrator tab ${requestedTabId}`,
                   );
                 }
                 throw error;
@@ -4568,7 +4569,7 @@ export function createBrowserViewHost(
             if (!targetEntry) {
               throw browserError(
                 "BROWSER_TARGET_UNAVAILABLE",
-                `Browser target Orchestrator tab ${result.target.tabId} is unavailable`,
+                productText`Browser target Orchestrator tab ${result.target.tabId} is unavailable`,
               );
             }
             const navState =
@@ -5038,7 +5039,7 @@ export function createBrowserViewHost(
                   }
                   const png = image.toPNG();
                   if (png.length > MAX_SCREENSHOT_BYTES) {
-                    throw browserError("SCREENSHOT_UNAVAILABLE", "Browser screenshot exceeded Orchestrator's size limit");
+                    throw browserError("SCREENSHOT_UNAVAILABLE", productText("Browser screenshot exceeded Orchestrator's size limit"));
                   }
                   const { width, height } = image.getSize();
                   return {

@@ -688,6 +688,7 @@
 	"createProject.cloneWorking": "Processando…",
 	"createProject.cloneCancelled": "Clonagem cancelada. Tente novamente ou altere a URL e o destino.",
 	"createProject.cloneRegistrationFailed": "A configuração do projeto falhou. Sua cópia está salva em {{path}}. {{message}}",
+	"createProject.createFailedBody": "O Orchestrator não conseguiu criar este projeto. Tente novamente.",
 	"createProject.cloneValidationKept": "O repositório foi clonado em {{path}}, mas o Orchestrator não conseguiu verificá-lo. Tente novamente para verificar esta cópia sem clonar de novo.",
 	"createProject.cloneReady": "Repositório clonado em {{path}}. Esta etapa adiciona o projeto.",
 	"createProject.cloneRetrySetup": "Tentar configurar novamente",

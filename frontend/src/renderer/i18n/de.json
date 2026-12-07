@@ -682,6 +682,7 @@
 	"createProject.cloneWorking": "Wird bearbeitet…",
 	"createProject.cloneCancelled": "Klonen abgebrochen. Du kannst es erneut versuchen oder URL und Ziel ändern.",
 	"createProject.cloneRegistrationFailed": "Projekteinrichtung fehlgeschlagen. Dein Checkout bleibt unter {{path}} erhalten. {{message}}",
+	"createProject.createFailedBody": "Orchestrator konnte dieses Projekt nicht erstellen. Versuche es erneut.",
 	"createProject.cloneValidationKept": "Das Repository wurde nach {{path}} geklont, konnte aber nicht geprüft werden. Erneut versuchen, um diesen Checkout ohne erneutes Klonen zu prüfen.",
 	"createProject.cloneReady": "Repository nach {{path}} geklont. Dieser Schritt fügt das Projekt hinzu.",
 	"createProject.cloneRetrySetup": "Projekteinrichtung wiederholen",

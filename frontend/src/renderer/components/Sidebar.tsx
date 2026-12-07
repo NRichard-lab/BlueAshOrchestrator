@@ -151,6 +151,7 @@ import { captureRendererException } from "../lib/telemetry";
 import { AwakeMenuItem, awakeNeedsAttention, useFooterStayAwake } from "./AwakeControl";
 import { FOOTER_RAIL_BUTTON_CLASS, SidebarUpdateRail, SidebarUpdateRow } from "./SidebarUpdate";
 import { UPDATES_ENABLED } from "../../shared/brand";
+import { productText } from "../../shared/brand-text";
 import { SettingsSaveStatus, useSettingsPage } from "./SettingsDialog";
 import { useUiStore } from "../stores/ui-store";
 import { useSidebarOrderStore } from "../stores/sidebar-order-store";
@@ -1120,7 +1121,10 @@ export const Sidebar = memo(function Sidebar({
 					<span
 						className="sidebar-expanded-chrome min-w-0 flex-1 truncate text-base font-semibold leading-tight tracking-tight-lg text-foreground group-data-[collapsible=icon]:hidden"
 					>
-						<BuildInfoTooltip>Orchestrator</BuildInfoTooltip>
+						{/* The brand mark on platforms that render it here rather than in
+						    the titlebar. Like TitlebarNav's, it is the product's own name
+						    and goes through productText. */}
+						<BuildInfoTooltip>{productText("Orchestrator")}</BuildInfoTooltip>
 					</span>
 				</Pressable>
 				<Tooltip>

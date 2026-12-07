@@ -7,6 +7,7 @@ import { SHELL_PANEL_SPRING } from "@/lib/motion-spring";
 import { isLinuxPlatform, isMacPlatform } from "../lib/platform";
 import { sidebarIsVisible, useUiStore } from "../stores/ui-store";
 import { AOMascot } from "./AOMascot";
+import { productText } from "../../shared/brand-text";
 import type { AppShortcutId } from "../../shared/shortcuts";
 import { BuildInfoTooltip } from "./BuildInfoTooltip";
 import { Button } from "./ui/button";
@@ -160,7 +161,10 @@ export function TitlebarNav({
             <BuildInfoTooltip>
               <span className="inline-flex min-w-0 items-center gap-1.5">
                 <AOMascot className="h-5.5 w-5.5 shrink-0" />
-                <span className="min-w-0 truncate" data-brand-label="">Orchestrator</span>
+                {/* The brand mark. It must be the product's own name, so the
+                    literal goes through productText like every other English
+                    string written in code rather than a catalog. */}
+                <span className="min-w-0 truncate" data-brand-label="">{productText("Orchestrator")}</span>
               </span>
             </BuildInfoTooltip>
           </span>
