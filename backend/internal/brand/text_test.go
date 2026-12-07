@@ -56,16 +56,14 @@ func TestTextLeavesIdentifiersAndUpstreamServicesAlone(t *testing.T) {
 		"agent-orchestrator: managed opencode activity plugin",
 		"Sign in to Orchestrator Cloud to use remote hosts.",
 		"Lokale Orchestrator-Cloud-Anmeldung",
-		"the Orchestrator Browser Bridge extension",
-		"Orchestrator-Browser-Bridge",
 	} {
 		if got := Text(s); got != s {
 			t.Errorf("Text(%q) = %q, want it unchanged", s, got)
 		}
 	}
 	// A product mention next to a kept name is still rewritten.
-	const mixed = "Orchestrator registers the Orchestrator Browser Bridge"
-	if got, want := Text(mixed), "Blue Ash AI registers the Orchestrator Browser Bridge"; got != want {
+	const mixed = "Orchestrator signs in to Orchestrator Cloud"
+	if got, want := Text(mixed), "Blue Ash AI signs in to Orchestrator Cloud"; got != want {
 		t.Errorf("Text(%q)\n got %q\nwant %q", mixed, got, want)
 	}
 }
@@ -134,7 +132,8 @@ func TestAgentTextKeepsTheSessionRoleAndRenamesTheProduct(t *testing.T) {
 		},
 		// Left alone: the lowercase role, upstream's own services, identifiers.
 		{"letting the orchestrator know", "letting the orchestrator know"},
-		{"the Orchestrator Browser Bridge", "the Orchestrator Browser Bridge"},
+		// The bridge extension is this product's own, so it takes this product's name.
+		{"the Orchestrator Browser Bridge", "the Blue Ash AI Browser Bridge"},
 		{"Orchestrator Cloud", "Orchestrator Cloud"},
 		{"KindOrchestrator", "KindOrchestrator"},
 	}
@@ -149,5 +148,20 @@ func TestAgentTextIsUnchangedInAnUnstampedBuild(t *testing.T) {
 	const s = "Orchestrators use Orchestrator's reviewer"
 	if got := AgentText(s); got != s {
 		t.Errorf("AgentText(%q) = %q, want it unchanged", s, got)
+	}
+}
+
+// The Browser Bridge extension is this product's own: it is built and installed
+// per brand (frontend/scripts/build-browser-extension.mjs), so the name a
+// person reads is the product that ships it, not upstream.
+func TestTextNamesTheBridgeExtensionAfterThisProduct(t *testing.T) {
+	stamp(t)
+	for in, want := range map[string]string{
+		"the Orchestrator Browser Bridge extension": "the Blue Ash AI Browser Bridge extension",
+		"Orchestrator-Browser-Bridge":               "Blue Ash AI-Browser-Bridge",
+	} {
+		if got := Text(in); got != want {
+			t.Errorf("Text(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

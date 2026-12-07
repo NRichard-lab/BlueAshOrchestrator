@@ -9,7 +9,9 @@ import (
 const upstreamName = "Orchestrator"
 
 // kept are upstream's own service names: the product name followed by one of these stays as written.
-var kept = []string{" Cloud", "-Cloud", " Browser Bridge", " Browser-Bridge", "-Browser-Bridge"}
+// The Browser Bridge is not among them: the extension is built and installed per product
+// (frontend/scripts/build-browser-extension.mjs), so it carries this product's name.
+var kept = []string{" Cloud", "-Cloud"}
 
 // Text returns s with the product name rewritten for this build, so a message keeps upstream's
 // wording in the source and reads correctly in either product:
@@ -26,8 +28,8 @@ var kept = []string{" Cloud", "-Cloud", " Browser Bridge", " Browser-Bridge", "-
 // Text is for prose a person reads. It is not for: the orchestrator *session* role, which keeps its
 // name in both products; text addressed to an agent, which is branded where the prompt is built;
 // identifiers such as a git author name, an app bundle path or a managed-file sentinel; and the
-// names of upstream's own services (Orchestrator Cloud, the Orchestrator Browser Bridge), which
-// Text leaves alone wherever they appear.
+// names of upstream's own services (Orchestrator Cloud), which Text leaves alone wherever they
+// appear.
 //
 // frontend/src/shared/brand-text.ts applies the same rules to the UI's strings; keep the two in step.
 func Text(s string) string {

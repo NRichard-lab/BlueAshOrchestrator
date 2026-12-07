@@ -21,8 +21,13 @@ export type TestIdentity = {
 	packagerName: string;
 	/** electron-builder appId; the install registry key is derived from it */
 	appId: string;
-	/** installer title, Apps & Features name, shortcut name */
+	/**
+	 * The install identity: electron-builder derives the install folder, the uninstaller's own
+	 * filename and the product filename from it, as it does from a brand's displayName.
+	 */
 	productName: string;
+	/** The name a person reads: the Apps & Features entry and the shortcut. */
+	visibleName: string;
 	/** installer file name pattern (electron-builder macros) */
 	installerArtifactName: string;
 	/** electron-updater cache directory name under %LOCALAPPDATA% */
@@ -51,6 +56,7 @@ export function resolveTestIdentity(env: NodeJS.ProcessEnv): TestIdentity | unde
 		packagerName: `AO Test ${id}`,
 		appId: `dev.agent-orchestrator.test.${id}`,
 		productName: `AO Update Test ${id}`,
+		visibleName: `AO Update Test ${id}`,
 		installerArtifactName: `AO Update Test ${id} Setup \${version}.\${ext}`,
 		updaterCacheDirName: `ao-test-${id}-updater`,
 	};

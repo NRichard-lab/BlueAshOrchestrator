@@ -433,6 +433,9 @@ const config: ForgeConfig = {
 							// A test install must not add shortcuts to the real user profile.
 							createDesktopShortcut: false,
 							createStartMenuShortcut: false,
+							// Same display fields as a production build, so a test install
+							// exercises the path that separates the name from the identity.
+							uninstallDisplayName: TEST_IDENTITY.visibleName,
 							// Production include + the test-only ao-instance.json pin (see makers/test-identity.ts).
 							include: writeTestInstallerInclude(TEST_IDENTITY),
 						}
