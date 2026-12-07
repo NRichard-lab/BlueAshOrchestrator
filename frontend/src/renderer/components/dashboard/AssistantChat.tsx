@@ -159,6 +159,37 @@ export const AssistantChat = forwardRef<AssistantChatHandle, { snapshot: Dashboa
 			>
 				{availability.isLoading ? <WidgetNote>{t("dashboard.assistant.checking")}</WidgetNote> : null}
 
+				{/* The conversation stays readable whatever the link does. A link that
+				    goes away mid-chat costs the next turn, never the turns already
+				    answered. */}
+				{turns.length > 0 || pending ? (
+					<div className="max-h-80 min-h-0 overflow-y-auto overscroll-contain">
+						<ol aria-label={t("dashboard.assistant.transcript")} className="flex flex-col gap-3">
+							{turns.map((turn, index) => (
+								// Turns are only ever appended, and a retry drops the tail, so the
+								// index is stable for the turn it labels.
+								<li key={`${turn.role}-${index}`} className="flex flex-col gap-1">
+									<span className="text-caption text-muted-foreground">
+										{turn.role === "user" ? t("dashboard.assistant.you") : t("dashboard.assistant.reply")}
+									</span>
+									<p className="text-sm whitespace-pre-wrap break-words text-foreground">{turn.text}</p>
+								</li>
+							))}
+						</ol>
+						<p aria-live="polite" className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
+							{pending ? (
+								<>
+									<LoaderCircle aria-hidden="true" className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" />
+									<span>{t("dashboard.assistant.thinking")}</span>
+								</>
+							) : null}
+						</p>
+						<div ref={transcriptEndRef} />
+					</div>
+				) : linked ? (
+					<WidgetNote>{t("dashboard.assistant.privacy")}</WidgetNote>
+				) : null}
+
 				{!availability.isLoading && !linked ? (
 					<>
 						<WidgetNote role="alert">
@@ -178,34 +209,6 @@ export const AssistantChat = forwardRef<AssistantChatHandle, { snapshot: Dashboa
 
 				{linked ? (
 					<>
-						{turns.length > 0 || pending ? (
-							<div className="max-h-80 min-h-0 overflow-y-auto overscroll-contain">
-								<ol aria-label={t("dashboard.assistant.transcript")} className="flex flex-col gap-3">
-									{turns.map((turn, index) => (
-										// Turns are only ever appended, and a retry drops the tail, so the
-										// index is stable for the turn it labels.
-										<li key={`${turn.role}-${index}`} className="flex flex-col gap-1">
-											<span className="text-caption text-muted-foreground">
-												{turn.role === "user" ? t("dashboard.assistant.you") : t("dashboard.assistant.reply")}
-											</span>
-											<p className="text-sm whitespace-pre-wrap break-words text-foreground">{turn.text}</p>
-										</li>
-									))}
-								</ol>
-								<p aria-live="polite" className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
-									{pending ? (
-										<>
-											<LoaderCircle aria-hidden="true" className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" />
-											<span>{t("dashboard.assistant.thinking")}</span>
-										</>
-									) : null}
-								</p>
-								<div ref={transcriptEndRef} />
-							</div>
-						) : (
-							<WidgetNote>{t("dashboard.assistant.privacy")}</WidgetNote>
-						)}
-
 						{turns.length === 0 ? (
 							<ul aria-label={t("dashboard.assistant.suggestions")} className="flex flex-wrap gap-1.5">
 								{SUGGESTIONS.map((key) => (

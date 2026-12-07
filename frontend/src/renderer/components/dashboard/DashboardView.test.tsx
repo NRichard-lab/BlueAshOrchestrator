@@ -317,6 +317,28 @@ describe("DashboardView", () => {
 		expect(messages.filter((message) => message.role === "user")).toHaveLength(1);
 	});
 
+	it("keeps the answers it already gave when the link goes away mid-conversation", async () => {
+		const user = userEvent.setup();
+		renderDashboard();
+		await waitFor(() => expect(composer()).toBeInTheDocument());
+
+		await user.type(composer(), "What needs my attention?");
+		await user.click(screen.getByRole("button", { name: "Send" }));
+		expect(await within(askPanel()).findByText("Two workers need you.")).toBeInTheDocument();
+
+		// The endpoint is unlinked in Settings while the chat is open.
+		mocks.availability.mockResolvedValue({ linked: false });
+		mocks.sendLocalChat.mockRejectedValue({ reason: "not_linked", detail: "local harness is not linked" });
+		await user.type(composer(), "Which one first?");
+		await user.click(screen.getByRole("button", { name: "Send" }));
+
+		expect(await within(askPanel()).findByText(/Link a local endpoint and model/)).toBeInTheDocument();
+		// The turns already answered are still readable; only the next one is lost.
+		expect(within(askPanel()).getByText("Two workers need you.")).toBeInTheDocument();
+		expect(within(askPanel()).getByText("What needs my attention?")).toBeInTheDocument();
+		expect(screen.queryByRole("textbox", { name: "Ask Blue Assistant" })).not.toBeInTheDocument();
+	});
+
 	it("reports the workspace list it could not read instead of showing zeroes", async () => {
 		const user = userEvent.setup();
 		mocks.workspaces = undefined;
