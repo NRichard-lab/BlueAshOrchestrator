@@ -673,25 +673,33 @@ export const useUiStore = create<UiState>((set, get) => ({
 	updateInstallPromptOpen: false,
 	openUpdateInstallPrompt: () => set({ updateInstallPromptOpen: true }),
 	closeUpdateInstallPrompt: () => set({ updateInstallPromptOpen: false }),
-	openGlobalSettings: (section, options) => set((state) => ({
-		accountLogin: options?.loginAccountId ?? null,
-		settingsModal: {
-			scope: "global",
-			section,
-			...(options?.focusAgentId ? { focusAgentId: options.focusAgentId } : {}),
-			...(options?.hostId && options.hostId !== "local" ? { hostId: options.hostId } : {}),
-			...(options?.harnessView ? { harnessView: options.harnessView } : {}),
-			...(options?.startLogin && options.focusAgentId ? { startLogin: true } : {}),
-			...(options?.startPairing && section === "mobile" ? { startPairing: true } : {}),
-			...(options?.showDiagnostics && options.focusAgentId ? { showDiagnostics: options.showDiagnostics } : {}),
-			...(options?.focusSetting ? { focusSetting: options.focusSetting } : {}),
-			...(options?.preserveProject && state.settingsModal?.scope === "project"
-				? { returnTo: state.settingsModal }
-				: options?.preserveProject && state.settingsModal?.scope === "global" && state.settingsModal.returnTo
-					? { returnTo: state.settingsModal.returnTo }
-					: {}),
-		},
-	})),
+	openGlobalSettings: (section, options) => set((state) => {
+		// Local models lived as its own Settings page; it now lives under
+		// Harness → Local. Keep the old section id as a redirect so deep links
+		// and older call sites still land on the right place.
+		const resolvedSection = section === "localProviders" ? "harness" : section;
+		const focusAgentId = section === "localProviders" ? "local" : options?.focusAgentId;
+		const harnessView = section === "localProviders" ? "local" : options?.harnessView;
+		return {
+			accountLogin: options?.loginAccountId ?? null,
+			settingsModal: {
+				scope: "global",
+				section: resolvedSection,
+				...(focusAgentId ? { focusAgentId } : {}),
+				...(options?.hostId && options.hostId !== "local" ? { hostId: options.hostId } : {}),
+				...(harnessView ? { harnessView } : {}),
+				...(options?.startLogin && focusAgentId ? { startLogin: true } : {}),
+				...(options?.startPairing && resolvedSection === "mobile" ? { startPairing: true } : {}),
+				...(options?.showDiagnostics && focusAgentId ? { showDiagnostics: options.showDiagnostics } : {}),
+				...(options?.focusSetting ? { focusSetting: options.focusSetting } : {}),
+				...(options?.preserveProject && state.settingsModal?.scope === "project"
+					? { returnTo: state.settingsModal }
+					: options?.preserveProject && state.settingsModal?.scope === "global" && state.settingsModal.returnTo
+						? { returnTo: state.settingsModal.returnTo }
+						: {}),
+			},
+		};
+	}),
 	openProjectSettings: (projectId, options) => set({
 		accountLogin: null,
 		settingsModal: {

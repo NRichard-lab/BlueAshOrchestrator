@@ -76,7 +76,7 @@ func (c *LocalProvidersController) list(w http.ResponseWriter, r *http.Request) 
 		Notes: map[string]string{
 			"bionic": "Bionic (LM Studio agent app) is treated as a generic OpenAI-compatible server on :1234. Its protocol is not specially verified; if /v1/models answers, discovery lists its models.",
 			"lan":    "Non-loopback addresses are only probed after you add them. Use a network you trust.",
-			"local":  "Link an endpoint and model to the Local worker harness (OpenCode 2) to use it alongside Claude and Cursor in project and session pickers. Local issues real chat/completions to that endpoint; discovery alone does not.",
+			"local":  "Link an endpoint and model here under Settings → Harness → Local (OpenCode 2 required) to use Local alongside Claude and Cursor in project and new Chat pickers. Local issues real chat/completions to that endpoint; discovery alone does not.",
 		},
 		HarnessLink: c.linkDTO(),
 		ProbedAt:    time.Now().UTC().Format(time.RFC3339),

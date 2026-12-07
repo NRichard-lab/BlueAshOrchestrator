@@ -88,7 +88,7 @@ type SettingsEntry = {
  * does not pull up every row on that page.
  */
 const SECTION_KEYWORDS: Partial<Record<GlobalSettingsSection, string[]>> = {
-	harness: ["agents", "agent cli", "install", "accounts", "codex", "claude", "subscriptions", "plan", "login"],
+	harness: ["agents", "agent cli", "install", "accounts", "codex", "claude", "subscriptions", "plan", "login", "local models", "ollama", "llama.cpp", "bionic", "local"],
 	remoteHosts: ["ssh", "remote", "machine", "server"],
 	mobile: ["phone", "ios", "android", "pair", "qr code"],
 	browserProfiles: ["browser", "profiles", "chrome"],

@@ -38,6 +38,7 @@ func New() *Plugin { return &Plugin{} }
 var _ adapters.Adapter = (*Plugin)(nil)
 var _ ports.Agent = (*Plugin)(nil)
 var _ ports.AgentAuthChecker = (*Plugin)(nil)
+var _ ports.AgentRuntimeAuthChecker = (*Plugin)(nil)
 var _ ports.AgentBinaryResolver = (*Plugin)(nil)
 
 // Manifest describes the Local harness honestly: it needs OpenCode 2 and a
@@ -60,7 +61,7 @@ func (p *Plugin) ResolveBinary(ctx context.Context) (string, error) {
 // GetConfigSpec exposes the model field. The linked model is the default; a
 // session override may still pick another id on the same endpoint.
 func (p *Plugin) GetConfigSpec(ctx context.Context) (ports.ConfigSpec, error) {
-	return agentbase.ModelConfigSpec(ctx, "Local model id (defaults to the model linked in Settings → Local models). Prefer an id listed by the endpoint.")
+	return agentbase.ModelConfigSpec(ctx, "Local model id (defaults to the model linked in Settings → Harness → Local). Prefer an id listed by the endpoint.")
 }
 
 // GetLaunchCommand builds OpenCode 2 argv with the linked OpenAI-compatible
@@ -281,14 +282,27 @@ func (p *Plugin) SessionInfo(ctx context.Context, session ports.SessionRef) (por
 
 // AuthStatus is unauthorized until an endpoint+model is linked; configured when
 // the link resolves and the endpoint answers; unknown when OpenCode 2 is missing.
+// Prefer AuthStatusForRuntime when the daemon data dir is known: readiness and
+// picker checks pass that path explicitly, and the process env may not.
 func (p *Plugin) AuthStatus(ctx context.Context) (ports.AgentAuthStatus, error) {
+	return p.authStatusForDataDir(ctx, strings.TrimSpace(os.Getenv("AO_DATA_DIR")))
+}
+
+// AuthStatusForRuntime checks the Local link under the daemon's data dir so a
+// readiness probe agrees with Settings → Harness → Local even when AO_DATA_DIR
+// is unset in the process environment.
+func (p *Plugin) AuthStatusForRuntime(ctx context.Context, dataDir string) (ports.AgentAuthStatus, domain.AgentAccountIdentity, []domain.AgentAuthDiagnostic, error) {
+	status, err := p.authStatusForDataDir(ctx, strings.TrimSpace(dataDir))
+	return status, domain.AgentAccountIdentity{}, nil, err
+}
+
+func (p *Plugin) authStatusForDataDir(ctx context.Context, dataDir string) (ports.AgentAuthStatus, error) {
 	if _, err := opencode.ResolveBinaryForMajor(ctx, 2); err != nil {
 		if errors.Is(err, ports.ErrAgentBinaryNotFound) || errors.Is(err, ports.ErrAgentBinaryIdentityUnknown) {
 			return ports.AgentAuthStatusUnknown, err
 		}
 		return ports.AgentAuthStatusUnknown, err
 	}
-	dataDir := strings.TrimSpace(os.Getenv("AO_DATA_DIR"))
 	if dataDir == "" {
 		return ports.AgentAuthStatusUnauthorized, nil
 	}
@@ -302,7 +316,9 @@ func (p *Plugin) AuthStatus(ctx context.Context) (ports.AgentAuthStatus, error) 
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if _, _, err := localproviders.VerifyLinkedModel(probeCtx, p.client(), dataDir); err != nil {
-		return ports.AgentAuthStatusUnauthorized, nil
+		// A saved link still counts as configured: the picker can offer Local,
+		// and launch reports a concrete endpoint error if the probe was stale.
+		return ports.AgentAuthStatusConfigured, nil
 	}
 	return ports.AgentAuthStatusConfigured, nil
 }

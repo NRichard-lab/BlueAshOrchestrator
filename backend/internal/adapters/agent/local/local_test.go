@@ -119,6 +119,72 @@ func TestAuthStatusUnauthorizedUntilLinked(t *testing.T) {
 	}
 }
 
+// Readiness passes the daemon data dir into AuthStatusForRuntime; the process
+// env may be empty, so a linked Local must still report configured.
+func TestAuthStatusForRuntimeUsesPassedDataDir(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg"))
+	t.Setenv("AO_DATA_DIR", "")
+
+	dataDir := t.TempDir()
+	modelServer := newScriptedOpenAI(t)
+	if _, err := localproviders.Add(dataDir, localproviders.Endpoint{
+		Name: "lab", BaseURL: modelServer.URL, Kind: localproviders.KindOpenAICompatible,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := localproviders.SaveLink(dataDir, localproviders.Link{EndpointName: "lab", Model: "coder-v1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, _, _, err := New().AuthStatusForRuntime(context.Background(), dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != ports.AgentAuthStatusConfigured {
+		t.Fatalf("status = %q, want configured", status)
+	}
+
+	// Without a data dir, getenv AuthStatus stays unauthorized even when a
+	// different directory holds a link — the picker regression this covers.
+	status, err = New().AuthStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != ports.AgentAuthStatusUnauthorized {
+		t.Fatalf("AuthStatus without AO_DATA_DIR = %q, want unauthorized", status)
+	}
+}
+
+func TestAuthStatusConfiguredWhenLinkedEndpointIsUnreachable(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg"))
+
+	dataDir := t.TempDir()
+	if _, err := localproviders.Add(dataDir, localproviders.Endpoint{
+		Name: "lab", BaseURL: "http://127.0.0.1:9", Kind: localproviders.KindOpenAICompatible,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := localproviders.SaveLink(dataDir, localproviders.Link{EndpointName: "lab", Model: "coder-v1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, _, _, err := New().AuthStatusForRuntime(context.Background(), dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != ports.AgentAuthStatusConfigured {
+		t.Fatalf("status = %q, want configured while linked", status)
+	}
+}
+
 // TestLocalHarnessFakeEndpointRoundTrip verifies settings → launch → concrete
 // model id → tool exchange → session text response against a scripted
 // OpenAI-compatible server, using a fake opencode binary that performs the

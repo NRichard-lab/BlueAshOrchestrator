@@ -64,6 +64,7 @@ import { HarnessModelsPanel, MULTI_PROVIDER_HARNESSES } from "./HarnessModelsPan
 import { HarnessSessionsDialog } from "./HarnessSessionsDialog";
 import { IMPORTABLE_AGENTS } from "../../../lib/session-import-agents";
 import { SessionImportPanel } from "./SessionImportPanel";
+import { LocalProvidersSection } from "../LocalProvidersSection";
 
 const AUTH_TERMINAL_LIFETIME_MS = 15 * 60_000;
 // The first check right after a login terminal exits can fail transiently (the
@@ -1014,7 +1015,15 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 								<TabsTrigger className={HARNESS_TAB_CLASS} value="health">{t("settings.harness.tabHealth")}</TabsTrigger>
 								{importable ? <TabsTrigger className={HARNESS_TAB_CLASS} value="import">{t("settings.harness.tabImport")}</TabsTrigger> : null}
 							</TabsList>
-							<TabsContent value="account" className="settings-thin-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pt-4">{accountTab(selectedDetails)}</TabsContent>
+							<TabsContent value="account" className="settings-thin-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pt-4">
+								{/* Local models discovery/link lives here, not as a separate Settings page. */}
+								{selectedDetails.agentId === "local" && !hostId ? (
+									<div className="mb-4">
+										<LocalProvidersSection titleHidden />
+									</div>
+								) : null}
+								{accountTab(selectedDetails)}
+							</TabsContent>
 							<TabsContent value="models" className="min-h-0 min-w-0 overflow-hidden pt-4 data-[state=active]:flex data-[state=active]:flex-col">
 								<HarnessModelsPanel
 									agentId={selectedDetails.agentId}
