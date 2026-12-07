@@ -683,6 +683,7 @@
 	"createProject.cloneWorking": "Выполняется…",
 	"createProject.cloneCancelled": "Клонирование отменено. Можно повторить попытку или изменить URL и папку назначения.",
 	"createProject.cloneRegistrationFailed": "Не удалось настроить проект. Рабочая копия сохранена в {{path}}. {{message}}",
+	"createProject.createFailedBody": "Orchestrator не смог создать этот проект. Попробуйте ещё раз.",
 	"createProject.cloneValidationKept": "Репозиторий клонирован в {{path}}, но Orchestrator не удалось его проверить. Повторите попытку, чтобы проверить эту копию без повторного клонирования.",
 	"createProject.cloneReady": "Репозиторий клонирован в {{path}}. На этом шаге добавляется проект.",
 	"createProject.cloneRetrySetup": "Повторить настройку проекта",

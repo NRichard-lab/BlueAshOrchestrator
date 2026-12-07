@@ -688,6 +688,7 @@
 	"createProject.cloneWorking": "Traitement…",
 	"createProject.cloneCancelled": "Clonage annulé. Vous pouvez réessayer ou modifier l’URL et la destination.",
 	"createProject.cloneRegistrationFailed": "La configuration du projet a échoué. Votre copie est conservée à {{path}}. {{message}}",
+	"createProject.createFailedBody": "Orchestrator n'a pas pu créer ce projet. Réessayez.",
 	"createProject.cloneValidationKept": "Le dépôt a été cloné à {{path}}, mais Orchestrator n’a pas pu le vérifier. Réessayez pour vérifier cette copie sans la cloner à nouveau.",
 	"createProject.cloneReady": "Dépôt cloné à {{path}}. Cette étape ajoute le projet.",
 	"createProject.cloneRetrySetup": "Réessayer la configuration",

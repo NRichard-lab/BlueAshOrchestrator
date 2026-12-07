@@ -682,6 +682,7 @@
 	"createProject.cloneWorking": "処理中…",
 	"createProject.cloneCancelled": "クローンをキャンセルしました。再試行するか、URL と保存先を変更できます。",
 	"createProject.cloneRegistrationFailed": "プロジェクトの設定に失敗しました。チェックアウトは {{path}} に保存されています。{{message}}",
+	"createProject.createFailedBody": "Orchestrator はこのプロジェクトを作成できませんでした。もう一度お試しください。",
 	"createProject.cloneValidationKept": "リポジトリを {{path}} にクローンしましたが、確認できませんでした。再試行すると、再クローンせずに確認します。",
 	"createProject.cloneReady": "リポジトリを {{path}} にクローンしました。この手順でプロジェクトを追加します。",
 	"createProject.cloneRetrySetup": "プロジェクト設定を再試行",

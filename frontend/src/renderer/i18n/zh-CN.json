@@ -682,6 +682,7 @@
 	"createProject.cloneWorking": "处理中…",
 	"createProject.cloneCancelled": "克隆已取消。你可以重试或更改 URL 和目标位置。",
 	"createProject.cloneRegistrationFailed": "项目设置失败。检出已保存在 {{path}}。{{message}}",
+	"createProject.createFailedBody": "Orchestrator 无法创建此项目。请重试。",
 	"createProject.cloneValidationKept": "仓库已克隆到 {{path}}，但 Orchestrator 无法检查。重试会检查此检出，无需重新克隆。",
 	"createProject.cloneReady": "仓库已克隆到 {{path}}。此步骤将添加项目。",
 	"createProject.cloneRetrySetup": "重试项目设置",

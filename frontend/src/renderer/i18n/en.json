@@ -679,6 +679,7 @@
 	"createProject.cloneWorking": "Working…",
 	"createProject.cloneCancelled": "Clone cancelled. You can retry or change the URL and destination.",
 	"createProject.cloneRegistrationFailed": "Project setup failed. Your checkout is safe at {{path}}. {{message}}",
+	"createProject.createFailedBody": "Orchestrator could not create this project. Try again.",
 	"createProject.cloneValidationKept": "The repository was cloned to {{path}}, but Orchestrator could not check it. Retry to check this checkout again without cloning.",
 	"createProject.cloneReady": "Repository cloned to {{path}}. This step adds the project.",
 	"createProject.cloneRetrySetup": "Retry project setup",
