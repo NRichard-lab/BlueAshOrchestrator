@@ -59,8 +59,8 @@ this rather than claiming support:
 is a name you can give an OpenAI-compatible address, typically
 `http://127.0.0.1:1234` after enabling its Local Model API. Its protocol has
 not been specially verified against Orchestrator, and nothing is hard-coded for
-it beyond a Settings preset. If `ao local-provider ls` (or Settings → Local
-models) shows it up with models, the `/v1/models` route works; if it reports
+it beyond a Settings preset. If `ao local-provider ls` (or Settings → Harness →
+Local) shows it up with models, the `/v1/models` route works; if it reports
 something else, that is the server's own answer and the endpoint needs a
 different base URL or kind.
 
@@ -73,12 +73,12 @@ Discovery alone does not generate tokens. To use a local endpoint as a **worker*
 
 1. Install **OpenCode 2** (Local reuses its workspace tools and permission modes;
    Orchestrator does not ship a second tool runtime).
-2. In Settings → Local models, choose an endpoint and a discovered (or supported
-   manual) model, then **Link Local worker**. An optional API key is stored only
-   in `local-harness.json` under the data directory (mode `0600` on Unix) and is
-   never returned by the list API or written to logs.
-3. Select **Local** in a project worker picker or new-session picker, the same
-   way you select Claude or Cursor.
+2. In Settings → Harness → Local, choose an endpoint and a discovered (or
+   supported manual) model, then **Link Local worker**. An optional API key is
+   stored only in `local-harness.json` under the data directory (mode `0600` on
+   Unix) and is never returned by the list API or written to logs.
+3. Select **Local** in a project worker picker or new Chat picker, the same way
+   you select Claude or Cursor.
 
 At launch, Orchestrator injects an OpenAI-compatible provider (`ao-local`) into
 OpenCode’s config with the linked `baseURL` and model. Normal coding turns then

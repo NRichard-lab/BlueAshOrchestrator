@@ -48,11 +48,11 @@ import { ToggleRow } from "./chat/AgentSwitchPicker";
 import { fallbackEffort } from "../lib/effort";
 import {
 	buildRankedAgentOptions,
+	canStartLocally,
 	DEFAULT_AGENT_PRIORITY_RANK,
 	isLaunchableAgent,
 	isReadyAgent,
 	unknownAgentReadiness,
-	type AgentInfo,
 } from "../lib/agent-select-options";
 import { cloudSessionsQueryKey, seedCreatedFreestyleSession, seedCreatedStandaloneAgent, useCloudProjectsQuery } from "../hooks/useWorkspaceQuery";
 import {
@@ -514,7 +514,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 		agents: agentCatalog.agents,
 		priorityRank: DEFAULT_AGENT_PRIORITY_RANK,
 		fallbackAgents: [],
-	}).find(isReadyAgent)?.id ?? "" : "";
+	}).find(hostId ? isLaunchableAgent : canStartLocally)?.id ?? "" : "";
 	// A Cloud project without an agent of its own starts with the first agent this
 	// account has connected, shown in the picker, never one picked out of sight.
 	const readyCloudAgent = isCloudProject && cloudConnectionsQuery.isSuccess ? buildRankedAgentOptions({
@@ -527,7 +527,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const rememberedAgent = persistedPreferences?.lastAgent ?? "";
 	const availableAgents = isCloudProject ? cloudAgents : agentCatalog?.agents;
 	const rememberedAgentIsAvailable = Boolean(
-		availableAgents?.some((candidate) => candidate.id === rememberedAgent && (hostId ? isLaunchableAgent(candidate) : isReadyAgent(candidate))),
+		availableAgents?.some((candidate) => candidate.id === rememberedAgent && (hostId ? isLaunchableAgent(candidate) : canStartLocally(candidate))),
 	);
 	const defaultWorkerAgent = rememberedAgentIsAvailable ? rememberedAgent : configuredDefaultAgent;
 	const selectedAgent = agent || defaultWorkerAgent;
@@ -1308,7 +1308,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 			priorityRank: DEFAULT_AGENT_PRIORITY_RANK,
 			fallbackAgents: AGENT_OPTIONS.map((agent) => unknownAgentReadiness(agent, agentLabel(agent))),
 		});
-		return (agents ? ranked.filter(hostId ? isLaunchableAgent : startsLocally) : ranked).map(({ id, label }) => ({ id, label }));
+		return (agents ? ranked.filter(hostId ? isLaunchableAgent : canStartLocally) : ranked).map(({ id, label }) => ({ id, label }));
 	}, [agentCatalog?.agents, cloudAgents, hostId, isCloudProject]);
 	const catalogProjectId = isCloudProject || isStandalone ? "" : projectId ?? "";
 	// A pick from the picker's other agents: that agent, with the model and effort chosen
@@ -1523,11 +1523,6 @@ export function useTaskLaunch({ projectId, hostId }: {
 }
 
 export type TaskLaunch = ReturnType<typeof useTaskLaunch>;
-
-/** Installed, with a sign-in that works, is not needed, or has credentials not yet verified. */
-function startsLocally(agent: AgentInfo): boolean {
-	return agent.installation.state === "installed" && (isReadyAgent(agent) || agent.authentication.state === "configured");
-}
 
 /** The picks a composer had for one project, parked while it shows a project of the other kind (local or Cloud). */
 type ParkedComposerPicks = {

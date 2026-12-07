@@ -17,6 +17,11 @@ import (
 type LocalProvidersController struct {
 	DataDir string
 	Client  *http.Client
+	// InvalidateLocalAuth marks the Local harness authentication observation
+	// stale in the daemon readiness cache. Link save/clear and removal of a
+	// linked provider must call it so display Ensure does not keep serving a
+	// warm cached status to New Chat.
+	InvalidateLocalAuth func()
 }
 
 func (c *LocalProvidersController) client() *http.Client {
@@ -76,7 +81,7 @@ func (c *LocalProvidersController) list(w http.ResponseWriter, r *http.Request) 
 		Notes: map[string]string{
 			"bionic": "Bionic (LM Studio agent app) is treated as a generic OpenAI-compatible server on :1234. Its protocol is not specially verified; if /v1/models answers, discovery lists its models.",
 			"lan":    "Non-loopback addresses are only probed after you add them. Use a network you trust.",
-			"local":  "Link an endpoint and model to the Local worker harness (OpenCode 2) to use it alongside Claude and Cursor in project and session pickers. Local issues real chat/completions to that endpoint; discovery alone does not.",
+			"local":  "Link an endpoint and model here under Settings → Harness → Local (OpenCode 2 required) to use Local alongside Claude and Cursor in project and new Chat pickers. Local issues real chat/completions to that endpoint; discovery alone does not.",
 		},
 		HarnessLink: c.linkDTO(),
 		ProbedAt:    time.Now().UTC().Format(time.RFC3339),
@@ -164,6 +169,7 @@ func (c *LocalProvidersController) putLink(w http.ResponseWriter, r *http.Reques
 		envelope.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+	c.invalidateLocalAuth()
 	// Never echo the API key back.
 	envelope.WriteJSON(w, http.StatusOK, LocalHarnessLink{
 		Linked: true, EndpointName: saved.EndpointName, Model: saved.Model,
@@ -177,7 +183,14 @@ func (c *LocalProvidersController) deleteLink(w http.ResponseWriter, _ *http.Req
 		envelope.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
+	c.invalidateLocalAuth()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (c *LocalProvidersController) invalidateLocalAuth() {
+	if c.InvalidateLocalAuth != nil {
+		c.InvalidateLocalAuth()
+	}
 }
 
 // AddLocalProviderRequest adds a local model endpoint.
@@ -205,6 +218,13 @@ func (c *LocalProvidersController) add(w http.ResponseWriter, r *http.Request) {
 		envelope.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+	// Removing a linked endpoint leaves the saved link on disk. Re-adding that
+	// same endpoint makes ResolveLink succeed again; bust the warm unauthorized cache.
+	if link, linked, _ := localproviders.LoadLink(c.DataDir); linked && strings.EqualFold(link.EndpointName, added.Name) {
+		if _, _, _, resolveErr := localproviders.ResolveLink(c.DataDir); resolveErr == nil {
+			c.invalidateLocalAuth()
+		}
+	}
 	result := localproviders.Probe(r.Context(), c.client(), added)
 	envelope.WriteJSON(w, http.StatusOK, LocalProvider{
 		Name: result.Name, BaseURL: result.BaseURL, Kind: string(result.Kind),
@@ -215,9 +235,13 @@ func (c *LocalProvidersController) add(w http.ResponseWriter, r *http.Request) {
 
 func (c *LocalProvidersController) remove(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(chi.URLParam(r, "name"))
+	link, linked, _ := localproviders.LoadLink(c.DataDir)
 	if err := localproviders.Remove(c.DataDir, name); err != nil {
 		envelope.WriteJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 		return
+	}
+	if linked && strings.EqualFold(link.EndpointName, name) {
+		c.invalidateLocalAuth()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

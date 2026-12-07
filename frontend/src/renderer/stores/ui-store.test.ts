@@ -92,6 +92,16 @@ describe("global settings deep links", () => {
 		expect(useUiStore.getState().settingsModal).toEqual({ scope: "global", section: "mobile" });
 	});
 
+	it("redirects the retired Local models page into Harness → Local", () => {
+		useUiStore.getState().openGlobalSettings("localProviders");
+		expect(useUiStore.getState().settingsModal).toEqual({
+			scope: "global",
+			section: "harness",
+			focusAgentId: "local",
+			harnessView: "local",
+		});
+	});
+
 	it("preserves project settings only for explicit recovery navigation", () => {
 		useUiStore.getState().openProjectSettings("project-1");
 		useUiStore.getState().openGlobalSettings("general");

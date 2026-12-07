@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { components } from "../../api/schema";
 import {
 	buildRankedAgentOptions,
+	canStartLocally,
 	defaultAuthorizedAgentForRole,
 	defaultProjectAgents,
 	isLaunchableAgent,
+	isReadyAgent,
 	preferredAgentList,
 	preferredAgentNeedsChecks,
 	type RoleSession,
@@ -178,6 +180,15 @@ describe("configured but unverified credentials", () => {
 			fallbackAgents: [],
 		});
 		expect(option.disabled).toBe(true);
+	});
+
+	// Local's linked endpoint reports configured; New Chat must still offer it.
+	it("treats a configured Local harness as startable on this computer", () => {
+		const local = agent("local", "installed", "configured");
+		expect(isReadyAgent(local)).toBe(false);
+		expect(canStartLocally(local)).toBe(true);
+		expect(canStartLocally(agent("local", "installed", "unauthorized"))).toBe(false);
+		expect(canStartLocally(agent("local", "not_installed", "configured"))).toBe(false);
 	});
 });
 

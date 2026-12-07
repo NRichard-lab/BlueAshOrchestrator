@@ -12,7 +12,6 @@ import { ComputerUseSection } from "./ComputerUseSection";
 import { ConnectMobileContent } from "./ConnectMobileContent";
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
 import { HarnessSettingsSection } from "./HarnessSettingsSection";
-import { LocalProvidersSection } from "./LocalProvidersSection";
 import { MemoriesSection } from "./MemoriesSection";
 import { KeyboardShortcutsContent } from "./KeyboardShortcutsContent";
 import { MobileDevicesSection } from "./MobileDevicesSection";
@@ -108,12 +107,6 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 		icon: Archive,
 		label: (t) => t("settings.memories"),
 		render: (_t, titleHidden) => <MemoriesSection titleHidden={titleHidden} />,
-	},
-	{
-		id: "localProviders",
-		icon: Server,
-		label: (t) => t("settings.localProviders"),
-		render: (_t, titleHidden) => <LocalProvidersSection titleHidden={titleHidden} />,
 	},
 	{
 		id: "teams",

@@ -166,6 +166,117 @@ func TestLocalProvidersHarnessLinkRoundTrip(t *testing.T) {
 	}
 }
 
+// Successful link save/clear and removal of the linked endpoint must invalidate
+// Local auth so the daemon warm display cache cannot keep serving configured.
+func TestLocalProvidersInvalidateLocalAuthOnLinkUnlinkAndLinkedRemove(t *testing.T) {
+	dir := t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]string{{"id": "coder-v1"}},
+		})
+	}))
+	t.Cleanup(server.Close)
+
+	var invalidations int
+	ctrl := &controllers.LocalProvidersController{
+		DataDir: dir,
+		Client:  server.Client(),
+		InvalidateLocalAuth: func() {
+			invalidations++
+		},
+	}
+	r := chi.NewRouter()
+	ctrl.Register(r)
+
+	add := httptest.NewRequest(http.MethodPost, "/local-providers", strings.NewReader(`{"name":"lab","baseUrl":"`+server.URL+`","kind":"openai-compatible"}`))
+	add.Header.Set("Content-Type", "application/json")
+	addRec := httptest.NewRecorder()
+	r.ServeHTTP(addRec, add)
+	if addRec.Code != http.StatusOK {
+		t.Fatalf("add status = %d body=%s", addRec.Code, addRec.Body.String())
+	}
+	if invalidations != 0 {
+		t.Fatalf("add must not invalidate Local auth, got %d", invalidations)
+	}
+
+	put := httptest.NewRequest(http.MethodPut, "/local-providers/harness-link", strings.NewReader(`{"endpointName":"lab","model":"coder-v1"}`))
+	put.Header.Set("Content-Type", "application/json")
+	putRec := httptest.NewRecorder()
+	r.ServeHTTP(putRec, put)
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("put link status = %d body=%s", putRec.Code, putRec.Body.String())
+	}
+	if invalidations != 1 {
+		t.Fatalf("link save invalidations = %d, want 1", invalidations)
+	}
+
+	unlink := httptest.NewRequest(http.MethodDelete, "/local-providers/harness-link", nil)
+	unlinkRec := httptest.NewRecorder()
+	r.ServeHTTP(unlinkRec, unlink)
+	if unlinkRec.Code != http.StatusNoContent {
+		t.Fatalf("unlink status = %d", unlinkRec.Code)
+	}
+	if invalidations != 2 {
+		t.Fatalf("link clear invalidations = %d, want 2", invalidations)
+	}
+
+	// Relink, then remove the linked endpoint — that also marks Local auth stale.
+	put2 := httptest.NewRequest(http.MethodPut, "/local-providers/harness-link", strings.NewReader(`{"endpointName":"lab","model":"coder-v1"}`))
+	put2.Header.Set("Content-Type", "application/json")
+	put2Rec := httptest.NewRecorder()
+	r.ServeHTTP(put2Rec, put2)
+	if put2Rec.Code != http.StatusOK {
+		t.Fatalf("relink status = %d body=%s", put2Rec.Code, put2Rec.Body.String())
+	}
+	if invalidations != 3 {
+		t.Fatalf("relink invalidations = %d, want 3", invalidations)
+	}
+
+	delOther := httptest.NewRequest(http.MethodPost, "/local-providers", strings.NewReader(`{"name":"other","baseUrl":"`+server.URL+`","kind":"openai-compatible"}`))
+	delOther.Header.Set("Content-Type", "application/json")
+	otherRec := httptest.NewRecorder()
+	r.ServeHTTP(otherRec, delOther)
+	if otherRec.Code != http.StatusOK {
+		t.Fatalf("add other status = %d", otherRec.Code)
+	}
+	removeOther := httptest.NewRequest(http.MethodDelete, "/local-providers/other", nil)
+	removeOtherRec := httptest.NewRecorder()
+	r.ServeHTTP(removeOtherRec, removeOther)
+	if removeOtherRec.Code != http.StatusNoContent {
+		t.Fatalf("remove other status = %d", removeOtherRec.Code)
+	}
+	if invalidations != 3 {
+		t.Fatalf("removing an unlinked endpoint must not invalidate, got %d", invalidations)
+	}
+
+	removeLinked := httptest.NewRequest(http.MethodDelete, "/local-providers/lab", nil)
+	removeLinkedRec := httptest.NewRecorder()
+	r.ServeHTTP(removeLinkedRec, removeLinked)
+	if removeLinkedRec.Code != http.StatusNoContent {
+		t.Fatalf("remove linked status = %d", removeLinkedRec.Code)
+	}
+	if invalidations != 4 {
+		t.Fatalf("linked endpoint remove invalidations = %d, want 4", invalidations)
+	}
+
+	// Saved link remains after remove; re-adding lab restores ResolveLink and
+	// must invalidate so warm display cache leaves unauthorized.
+	readd := httptest.NewRequest(http.MethodPost, "/local-providers", strings.NewReader(`{"name":"lab","baseUrl":"`+server.URL+`","kind":"openai-compatible"}`))
+	readd.Header.Set("Content-Type", "application/json")
+	readdRec := httptest.NewRecorder()
+	r.ServeHTTP(readdRec, readd)
+	if readdRec.Code != http.StatusOK {
+		t.Fatalf("re-add status = %d body=%s", readdRec.Code, readdRec.Body.String())
+	}
+	if invalidations != 5 {
+		t.Fatalf("re-add restoring saved link invalidations = %d, want 5", invalidations)
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

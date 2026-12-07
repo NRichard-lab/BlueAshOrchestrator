@@ -1010,6 +1010,83 @@ func TestReadinessCoordinatorInvalidationTargetsOnlyRequiredObservation(t *testi
 	}
 }
 
+// Local link save/clear and linked-provider removal invalidate auth so New Chat
+// display Ensure does not keep a warm configured observation inside display TTL.
+func TestReadinessCoordinatorLocalLinkInvalidateBustsWarmDisplayCache(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
+	var linked atomic.Bool
+	linked.Store(true)
+	agent := &readinessTestAgent{
+		resolve: func(context.Context) (string, error) { return "/bin/opencode", nil },
+		auth: func(context.Context) (ports.AgentAuthStatus, error) {
+			if linked.Load() {
+				return ports.AgentAuthStatusConfigured, nil
+			}
+			return ports.AgentAuthStatusUnauthorized, nil
+		},
+	}
+	coordinator := newReadinessCoordinator(readinessCoordinatorConfig{
+		Agents:     []agentregistry.HarnessAgent{readinessHarness("local", "Local", agent)},
+		Now:        func() time.Time { return now },
+		DisplayTTL: 5 * time.Minute,
+	})
+
+	first, err := coordinator.Ensure(context.Background(), []string{"local"}, domain.AgentReadinessPurposeDisplay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first[0].Authentication.State != domain.AgentAuthenticationConfigured {
+		t.Fatalf("initial auth = %#v, want configured", first[0].Authentication)
+	}
+
+	linked.Store(false)
+	now = now.Add(30 * time.Second)
+	warm, err := coordinator.Ensure(context.Background(), []string{"local"}, domain.AgentReadinessPurposeDisplay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if warm[0].Authentication.State != domain.AgentAuthenticationConfigured {
+		t.Fatalf("warm display without invalidate = %#v, want stale configured", warm[0].Authentication)
+	}
+	if got := agent.authCalls.Load(); got != 1 {
+		t.Fatalf("warm auth probes = %d, want 1 cached", got)
+	}
+
+	// Link clear / unlink / remove of the linked provider calls Invalidate.
+	coordinator.Invalidate("local", readinessInvalidateAuthentication)
+	fresh, err := coordinator.Ensure(context.Background(), []string{"local"}, domain.AgentReadinessPurposeDisplay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh[0].Authentication.State != domain.AgentAuthenticationUnauthorized {
+		t.Fatalf("after invalidate = %#v, want unauthorized", fresh[0].Authentication)
+	}
+	if got := agent.authCalls.Load(); got != 2 {
+		t.Fatalf("auth probes after invalidate = %d, want 2", got)
+	}
+
+	// Remove→re-add (or link save) flips configured again; invalidate is
+	// required or warm display keeps unauthorized inside display TTL.
+	linked.Store(true)
+	now = now.Add(30 * time.Second)
+	staleUnauthorized, err := coordinator.Ensure(context.Background(), []string{"local"}, domain.AgentReadinessPurposeDisplay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staleUnauthorized[0].Authentication.State != domain.AgentAuthenticationUnauthorized {
+		t.Fatalf("warm after re-add without invalidate = %#v, want stale unauthorized", staleUnauthorized[0].Authentication)
+	}
+	coordinator.Invalidate("local", readinessInvalidateAuthentication)
+	restored, err := coordinator.Ensure(context.Background(), []string{"local"}, domain.AgentReadinessPurposeDisplay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored[0].Authentication.State != domain.AgentAuthenticationConfigured {
+		t.Fatalf("after re-add invalidate = %#v, want configured", restored[0].Authentication)
+	}
+}
+
 func TestReadinessCoordinatorRechecksAuthenticationAfterInstallTransition(t *testing.T) {
 	t.Parallel()
 	var installed atomic.Bool

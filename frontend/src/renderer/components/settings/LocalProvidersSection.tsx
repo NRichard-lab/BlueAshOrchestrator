@@ -1,6 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getApiBaseUrl } from "../../lib/api-client";
+import { agentReadinessQueryKey, ensureAgentReadiness, cacheAgentReadiness } from "../../hooks/useAgentReadinessQuery";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SettingsRow } from "./SettingsRow";
@@ -52,6 +54,7 @@ async function fetchLocalProviders(): Promise<LocalProvidersResponse> {
  */
 export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: boolean }) {
 	const { t } = useTranslation();
+	const queryClient = useQueryClient();
 	const [data, setData] = useState<LocalProvidersResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -62,6 +65,16 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 	const [linkEndpoint, setLinkEndpoint] = useState("");
 	const [linkModel, setLinkModel] = useState("");
 	const [linkApiKey, setLinkApiKey] = useState("");
+
+	const refreshLocalReadiness = useCallback(async () => {
+		try {
+			const next = await ensureAgentReadiness(["local"], "display");
+			cacheAgentReadiness(queryClient, next);
+			await queryClient.invalidateQueries({ queryKey: agentReadinessQueryKey });
+		} catch {
+			// Link save already succeeded; picker refresh can wait for the next probe.
+		}
+	}, [queryClient]);
 
 	const reload = useCallback(async () => {
 		setError(null);
@@ -111,6 +124,9 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 			const body = await response.json().catch(() => ({}));
 			if (!response.ok) throw new Error((body as { error?: string }).error || response.statusText);
 			await reload();
+			// Re-adding a previously linked endpoint can restore ResolveLink; refresh
+			// so New Chat does not keep a warm unauthorized observation.
+			await refreshLocalReadiness();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 			setBusy(false);
@@ -129,6 +145,9 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 				throw new Error((body as { error?: string }).error || response.statusText);
 			}
 			await reload();
+			// Daemon invalidates Local auth when the removed endpoint was linked;
+			// refresh so New Chat does not keep a warm configured observation.
+			await refreshLocalReadiness();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 			setBusy(false);
@@ -152,6 +171,7 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 			if (!response.ok) throw new Error((body as { error?: string }).error || response.statusText);
 			setLinkApiKey("");
 			await reload();
+			await refreshLocalReadiness();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 			setBusy(false);
@@ -170,6 +190,7 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 			setLinkEndpoint("");
 			setLinkModel("");
 			await reload();
+			await refreshLocalReadiness();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 			setBusy(false);

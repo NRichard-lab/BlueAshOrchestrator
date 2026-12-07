@@ -201,6 +201,16 @@ export function isReadyAgent(agent: AgentInfo): boolean {
 		(agent.authentication.state === "authorized" || agent.authentication.state === "not_applicable");
 }
 
+/**
+ * Installed agents this computer can start in New Chat: signed-in, auth not
+ * needed, or credentials/link present but not yet verified (Local's linked
+ * endpoint reports "configured").
+ */
+export function canStartLocally(agent: AgentInfo): boolean {
+	return agent.installation.state === "installed" &&
+		(isReadyAgent(agent) || agent.authentication.state === "configured");
+}
+
 /** Unknown readiness is not a rejection; only definite failures block launch. */
 export function isLaunchableAgent(agent: AgentInfo): boolean {
 	return agent.installation.state !== "not_installed" && agent.authentication.state !== "unauthorized";
