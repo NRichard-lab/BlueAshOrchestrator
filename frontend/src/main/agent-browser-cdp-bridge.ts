@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
+import { productText } from "../shared/brand-text";
 
 const MAX_CDP_COMMAND_BYTES = 1 << 20;
 
@@ -117,7 +118,7 @@ export class AgentBrowserCDPBridge {
 	async close(): Promise<void> {
 		clearTimeout(this.idleQuietTimer);
 		for (const sessionId of [...this.attached.keys()]) this.detachTarget(sessionId);
-		for (const socket of this.server.clients) socket.close(1001, "Orchestrator browser session closed");
+		for (const socket of this.server.clients) socket.close(1001, productText("Orchestrator browser session closed"));
 		await new Promise<void>((resolve) => this.server.close(() => resolve()));
 		this.physical.clear();
 		this.connections.clear();
@@ -456,11 +457,11 @@ export class AgentBrowserCDPBridge {
 			for (const client of physical.clients.values()) {
 				this.send(client.connection.socket, {
 					method: "Inspector.detached",
-					params: { reason: "Orchestrator page debugger was released" },
+					params: { reason: productText("Orchestrator page debugger was released") },
 					...(client.protocolSessionId ? { sessionId: client.protocolSessionId } : {}),
 				});
 				if (client.protocolSessionId) this.attached.delete(client.protocolSessionId);
-				client.connection.socket.close(1012, "Orchestrator page debugger was released");
+				client.connection.socket.close(1012, productText("Orchestrator page debugger was released"));
 			}
 			physical.clients.clear();
 			this.physical.delete(target.id);
@@ -538,7 +539,7 @@ function assertSafeTargetMethod(method: string, params: Record<string, unknown> 
 		method === "Network.setCookies" ||
 		method === "Network.clearBrowserCookies"
 	) {
-		throw new Error(`CDP method is not permitted by Orchestrator: ${method}`);
+		throw new Error(productText`CDP method is not permitted by Orchestrator: ${method}`);
 	}
 }
 
