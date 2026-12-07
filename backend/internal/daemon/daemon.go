@@ -1252,16 +1252,16 @@ func Run(buildVersion string) (retErr error) {
 	// the session's own must not replace its activity or transcript.
 	hookActivity := hookprocess.New(lcStack.LCM, store, runtimeAdapter, nil, log)
 	srv, err := httpd.NewWithDeps(cfg, log, termMgr, httpd.APIDeps{
-		Memories:           memoriesSvc,
-		SessionForks:       sessionForkSvc,
-		Awake:              awakeSvc,
-		Projects:           projectSvc,
-		ArtifactVersions:   lcStack.ArtifactVersions,
-		HostID:             hostIdentity.HostID,
-		Endpoints:          bs,
-		Agents:             agentSvc,
-		CodexAccounts:      agentSvc,
-		AgentAccounts:      freshAccountUsage{agentAccountSvc, usagePipeline},
+		Memories:         memoriesSvc,
+		SessionForks:     sessionForkSvc,
+		Awake:            awakeSvc,
+		Projects:         projectSvc,
+		ArtifactVersions: lcStack.ArtifactVersions,
+		HostID:           hostIdentity.HostID,
+		Endpoints:        bs,
+		Agents:           agentSvc,
+		CodexAccounts:    agentSvc,
+		AgentAccounts:    freshAccountUsage{agentAccountSvc, usagePipeline},
 		InvalidateLocalAuth: func() {
 			agentSvc.InvalidateAgentAuthentication(string(domain.HarnessLocal))
 		},

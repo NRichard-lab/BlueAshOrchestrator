@@ -1066,7 +1066,8 @@ func TestReadinessCoordinatorLocalLinkInvalidateBustsWarmDisplayCache(t *testing
 		t.Fatalf("auth probes after invalidate = %d, want 2", got)
 	}
 
-	// Link save flips configured again; invalidate is required for warm display.
+	// Remove→re-add (or link save) flips configured again; invalidate is
+	// required or warm display keeps unauthorized inside display TTL.
 	linked.Store(true)
 	now = now.Add(30 * time.Second)
 	staleUnauthorized, err := coordinator.Ensure(context.Background(), []string{"local"}, domain.AgentReadinessPurposeDisplay)
@@ -1074,15 +1075,15 @@ func TestReadinessCoordinatorLocalLinkInvalidateBustsWarmDisplayCache(t *testing
 		t.Fatal(err)
 	}
 	if staleUnauthorized[0].Authentication.State != domain.AgentAuthenticationUnauthorized {
-		t.Fatalf("warm after relink without invalidate = %#v, want stale unauthorized", staleUnauthorized[0].Authentication)
+		t.Fatalf("warm after re-add without invalidate = %#v, want stale unauthorized", staleUnauthorized[0].Authentication)
 	}
 	coordinator.Invalidate("local", readinessInvalidateAuthentication)
-	relinked, err := coordinator.Ensure(context.Background(), []string{"local"}, domain.AgentReadinessPurposeDisplay)
+	restored, err := coordinator.Ensure(context.Background(), []string{"local"}, domain.AgentReadinessPurposeDisplay)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if relinked[0].Authentication.State != domain.AgentAuthenticationConfigured {
-		t.Fatalf("after link-save invalidate = %#v, want configured", relinked[0].Authentication)
+	if restored[0].Authentication.State != domain.AgentAuthenticationConfigured {
+		t.Fatalf("after re-add invalidate = %#v, want configured", restored[0].Authentication)
 	}
 }
 

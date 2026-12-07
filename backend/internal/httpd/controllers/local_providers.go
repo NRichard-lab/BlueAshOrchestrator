@@ -218,6 +218,13 @@ func (c *LocalProvidersController) add(w http.ResponseWriter, r *http.Request) {
 		envelope.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+	// Removing a linked endpoint leaves the saved link on disk. Re-adding that
+	// same endpoint makes ResolveLink succeed again; bust the warm unauthorized cache.
+	if link, linked, _ := localproviders.LoadLink(c.DataDir); linked && strings.EqualFold(link.EndpointName, added.Name) {
+		if _, _, _, resolveErr := localproviders.ResolveLink(c.DataDir); resolveErr == nil {
+			c.invalidateLocalAuth()
+		}
+	}
 	result := localproviders.Probe(r.Context(), c.client(), added)
 	envelope.WriteJSON(w, http.StatusOK, LocalProvider{
 		Name: result.Name, BaseURL: result.BaseURL, Kind: string(result.Kind),

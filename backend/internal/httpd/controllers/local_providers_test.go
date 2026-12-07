@@ -262,6 +262,19 @@ func TestLocalProvidersInvalidateLocalAuthOnLinkUnlinkAndLinkedRemove(t *testing
 	if invalidations != 4 {
 		t.Fatalf("linked endpoint remove invalidations = %d, want 4", invalidations)
 	}
+
+	// Saved link remains after remove; re-adding lab restores ResolveLink and
+	// must invalidate so warm display cache leaves unauthorized.
+	readd := httptest.NewRequest(http.MethodPost, "/local-providers", strings.NewReader(`{"name":"lab","baseUrl":"`+server.URL+`","kind":"openai-compatible"}`))
+	readd.Header.Set("Content-Type", "application/json")
+	readdRec := httptest.NewRecorder()
+	r.ServeHTTP(readdRec, readd)
+	if readdRec.Code != http.StatusOK {
+		t.Fatalf("re-add status = %d body=%s", readdRec.Code, readdRec.Body.String())
+	}
+	if invalidations != 5 {
+		t.Fatalf("re-add restoring saved link invalidations = %d, want 5", invalidations)
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

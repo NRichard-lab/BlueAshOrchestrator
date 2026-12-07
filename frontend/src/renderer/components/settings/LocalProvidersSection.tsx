@@ -124,6 +124,9 @@ export function LocalProvidersSection({ titleHidden = false }: { titleHidden?: b
 			const body = await response.json().catch(() => ({}));
 			if (!response.ok) throw new Error((body as { error?: string }).error || response.statusText);
 			await reload();
+			// Re-adding a previously linked endpoint can restore ResolveLink; refresh
+			// so New Chat does not keep a warm unauthorized observation.
+			await refreshLocalReadiness();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 			setBusy(false);
